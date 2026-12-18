@@ -1,0 +1,85 @@
+// End-to-end check of Drive sync between two devices (a PC and a phone) against an in-memory Drive.
+// Serve docs/ at http://localhost:8765/brew-lab/ (e.g. mkdir -p /tmp/site && ln -s "$PWD/docs" /tmp/site/brew-lab && cd /tmp/site && python3 -m http.server 8765),
+// then: node tests/drive-sync.e2e.js   (needs Playwright with Chromium)
+const BASE = process.env.BREWLAB_URL || 'http://localhost:8765/brew-lab/app/';
+const { chromium } = require('playwright');
+// ---- in-memory Drive ----
+const files = {}; let seq = 1; let ver = 1;
+const now = () => new Date(Date.now() + seq).toISOString();
+function match(f, q) {
+  let ok = true;
+  const ap = q.match(/appProperties has \{ key='(\w+)' and value='(\w+)' \}/);
+  if (ap) ok = ok && f.appProperties?.[ap[1]] === ap[2];
+  const mt = q.match(/mimeType='([^']+)'/); if (mt) ok = ok && f.mimeType === mt[1];
+  if (/trashed=false/.test(q)) ok = ok && !f.trashed;
+  return ok;
+}
+const pick = f => ({ id: f.id, name: f.name, version: String(f.version), modifiedTime: f.modifiedTime, createdTime: f.createdTime, appProperties: f.appProperties, parents: f.parents, trashed: !!f.trashed });
+function parseMultipart(body, ct) {
+  const b = ct.match(/boundary=(.+)$/)[1]; const parts = body.split('--' + b).slice(1, -1).map(p => p.split('\r\n\r\n').slice(1).join('\r\n\r\n').replace(/\r\n$/, ''));
+  return { meta: JSON.parse(parts[0]), content: parts[1] };
+}
+async function handle(route) {
+  const req = route.request(); const u = new URL(req.url()); const m = req.method();
+  const json = (o, s = 200) => route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(o) });
+  if (!req.headers()['authorization']?.startsWith('Bearer tok')) return json({ error: { message: 'auth' } }, 401);
+  let mm;
+  if (u.pathname === '/drive/v3/files' && m === 'GET') return json({ files: Object.values(files).filter(f => match(f, u.searchParams.get('q'))).map(pick) });
+  if (u.pathname === '/drive/v3/files' && m === 'POST') { const meta = JSON.parse(req.postData()); const id = 'f' + seq++; files[id] = { id, ...meta, version: ver++, createdTime: now(), modifiedTime: now() }; return json(pick(files[id])); }
+  if (u.pathname === '/upload/drive/v3/files' && m === 'POST') { const { meta, content } = parseMultipart(req.postData(), req.headers()['content-type']); const id = 'f' + seq++; files[id] = { id, ...meta, content, version: ver++, createdTime: now(), modifiedTime: now() }; return json(pick(files[id])); }
+  if ((mm = u.pathname.match(/^\/upload\/drive\/v3\/files\/(\w+)$/)) && m === 'PATCH') { const f = files[mm[1]]; if (!f) return json({ error: { message: 'nf' } }, 404); const { meta, content } = parseMultipart(req.postData(), req.headers()['content-type']); Object.assign(f, meta, { content, version: ver++, modifiedTime: now() }); return json(pick(f)); }
+  if ((mm = u.pathname.match(/^\/drive\/v3\/files\/(\w+)$/))) {
+    const f = files[mm[1]]; if (!f) return json({ error: { message: 'nf' } }, 404);
+    if (m === 'PATCH') { Object.assign(f, JSON.parse(req.postData()), { version: ver++ }); return json(pick(f)); }
+    if (u.searchParams.get('alt') === 'media') return route.fulfill({ status: 200, contentType: 'application/json', body: f.content });
+    return json(pick(f));
+  }
+  return json({ error: { message: 'unhandled ' + m + ' ' + u.pathname } }, 500);
+}
+const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>setTimeout(()=>o.callback({access_token:'tok'+Math.random(),expires_in:3600,scope:o.scope}),10)}),hasGrantedAllScopes:()=>true,revoke:()=>{}}}};`;
+(async () => {
+  const br = await chromium.launch();
+  async function device(name) {
+    const ctx = await br.newContext(); const p = await ctx.newPage();
+    p.on('pageerror', e => console.log(name, 'pageerror', e.message));
+    await ctx.route('https://www.googleapis.com/**', handle);
+    await ctx.route('https://accounts.google.com/gsi/client', r => r.fulfill({ contentType: 'text/javascript', body: GIS }));
+    await p.goto(BASE + '#settings'); await p.waitForTimeout(300);
+    await p.fill('#clientId', '123-abc.apps.googleusercontent.com'); await p.click('button:text-is("Save")');
+    return p;
+  }
+  const A = await device('PC'), B = await device('phone');
+  const names = p => p.evaluate(() => Object.values(JSON.parse(JSON.stringify(Store.keys().filter(k => k.startsWith('batch:')).map(k => Store.get(k).name)))));
+  await A.goto(BASE + '#batches'); await A.click('text=Load example Altbier'); await A.waitForTimeout(600);
+  await A.goto(BASE + '#settings'); await A.click('text=Connect Google Drive'); await A.waitForTimeout(800);
+  console.log('Drive files after A connect:', Object.values(files).map(f => `${f.name}${f.trashed ? ' (trashed)' : ''}`));
+  console.log('A label:', await A.textContent('#sync'), 'toast:', await A.textContent('#toast'));
+  await B.click('text=Connect Google Drive'); await B.waitForTimeout(800);
+  console.log('B batches after connect:', await names(B));
+  // B renames
+  await B.evaluate(() => location.hash = 'recipe'); await B.waitForTimeout(200);
+  await B.fill('#f-b-name', 'Altbier No. 1'); await B.waitForTimeout(500);
+  await B.click('#syncBtn'); await B.waitForTimeout(800);
+  await A.click('#syncBtn'); await A.waitForTimeout(800);
+  console.log('A batches after B rename:', await names(A), '| A hero:', await A.evaluate(() => document.querySelector('#curb b')?.textContent));
+  console.log('Drive names:', Object.values(files).filter(f => !f.trashed).map(f => f.name));
+  // conflict: both edit, B syncs first (B newer)
+  await A.evaluate(() => location.hash = 'recipe'); await A.waitForTimeout(200);
+  await A.fill('#f-b-style', 'Düsseldorf alt (A edit)'); await A.waitForTimeout(500);
+  await B.fill('#f-b-style', 'Altbier (B edit)'); await B.waitForTimeout(500);
+  await B.click('#syncBtn'); await B.waitForTimeout(800);
+  await A.click('#syncBtn'); await A.waitForTimeout(1200);
+  console.log('A batches after conflict:', await names(A));
+  console.log('A styles:', await A.evaluate(() => Store.keys().filter(k => k.startsWith('batch:')).map(k => Store.get(k).style)));
+  await B.click('#syncBtn'); await B.waitForTimeout(1000);
+  console.log('B batches after conflict sync:', await names(B));
+  // delete on A
+  await A.evaluate(() => location.hash = 'batches'); await A.waitForTimeout(200);
+  await A.click('.bcard >> nth=0'); await A.waitForTimeout(200); await A.click('text=Delete this batch'); await A.waitForTimeout(600);
+  await A.click('#syncBtn'); await A.waitForTimeout(800);
+  await B.click('#syncBtn'); await B.waitForTimeout(800);
+  console.log('after delete A:', await names(A), 'B:', await names(B));
+  console.log('Drive:', Object.values(files).map(f => `${f.name}${f.trashed ? ' (trashed)' : ''}`));
+  const csv = Object.values(files).find(f => f.name.endsWith('.csv') && !f.trashed); console.log('csv:', csv?.content);
+  await br.close();
+})();

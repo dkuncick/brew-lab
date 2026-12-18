@@ -10,7 +10,7 @@ A static, installable web app (PWA) served by GitHub Pages:
 - App: https://dkuncick.github.io/brew-lab/app/
 - Privacy policy: https://dkuncick.github.io/brew-lab/privacy.html
 
-It runs entirely in the browser, works offline once loaded, and installs on Windows (Chrome or Edge: Install) and Android (Add to Home screen). There is no server. Data is kept on each device and synced through the user's own Google Drive (`drive.file` scope) as plain JSON and CSV files in a **Brew lab** folder.
+Runs entirely in the browser, works offline once loaded, installs on Windows (Chrome or Edge: Install) and Android (Add to Home screen). No server. Data is kept on each device and synced through the user's Google Drive (`drive.file` scope) as plain JSON and CSV files in a **Brew lab** folder.
 
 Phase 1: equipment profile, batch record (grain, hops, yeast, other), water calculator (salt solve, mash pH proton balance, acid dose, brew-day trim), lab notebook (timestamped readings, predicted vs measured), per-batch shopping list, Drive sync, backup export and restore.
 

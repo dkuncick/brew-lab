@@ -25,7 +25,7 @@
     gis = new Promise((res, rej) => {
       const s = document.createElement('script');
       s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
-      s.onload = () => res(); s.onerror = () => { gis = null; rej(new Error('Could not reach Google. Are you online?')); };
+      s.onload = () => res(); s.onerror = () => { gis = null; rej(new Error('Google is unreachable. Check the network connection.')); };
       document.head.appendChild(s);
     });
     return gis;
@@ -33,7 +33,7 @@
   function tokenValid() { const t = S.getLocal('token', null); return t && t.exp - 60000 > Date.now() ? t.access : null; }
   async function signIn() {
     const id = clientId();
-    if (!id) throw new Error('No Google client ID yet. Add it under Settings.');
+    if (!id) throw new Error('No Google client ID set. Add it under Settings.');
     await loadGis();
     return new Promise((res, rej) => {
       const tc = g.google.accounts.oauth2.initTokenClient({
@@ -45,7 +45,7 @@
           S.setLocal('linked', true);
           res(r.access_token);
         },
-        error_callback: e => rej(new Error(e?.type === 'popup_closed' ? 'The Google window was closed.' : (e?.message || 'Google sign-in failed.'))),
+        error_callback: e => rej(new Error(e?.type === 'popup_closed' ? 'Google sign-in window closed.' : (e?.message || 'Google sign-in failed.'))),
       });
       tc.requestAccessToken({ prompt: S.getLocal('linked', false) ? '' : 'consent' });
     });
@@ -117,12 +117,12 @@
     running = (async () => {
       await null; // let `running` be assigned before any early return clears it
       try {
-        if (!clientId()) { setStatus('off', 'Not connected to Drive'); if (interactive) throw new Error('Add your Google client ID under Settings first.'); return; }
+        if (!clientId()) { setStatus('off', 'Not connected to Drive'); if (interactive) throw new Error('No Google client ID set. Add it under Settings.'); return; }
         if (!tokenValid()) {
-          if (!interactive) { setStatus(S.getLocal('linked', false) ? 'signin' : 'off', S.getLocal('linked', false) ? 'Tap to sync with Drive' : 'Not connected to Drive'); return; }
+          if (!interactive) { setStatus(S.getLocal('linked', false) ? 'signin' : 'off', S.getLocal('linked', false) ? 'Sign-in needed to sync' : 'Not connected to Drive'); return; }
           await signIn();
         }
-        if (!navigator.onLine) { setStatus('offline', 'Offline: changes are kept on this device'); if (interactive) throw new Error('You are offline. Your changes are kept on this device.'); return; }
+        if (!navigator.onLine) { setStatus('offline', 'Offline: changes are kept on this device'); if (interactive) throw new Error('Offline. Changes are kept on this device.'); return; }
         setStatus('busy', 'Syncing…');
         const root = await ensureFolder('root', 'Brew lab', null);
         const bdir = await ensureFolder('batches', 'batches', root);
@@ -153,7 +153,7 @@
             // Both sides changed: the later edit wins; a losing batch is kept as a copy.
             const remoteNewer = (f.appProperties?.updated || '') > (m.updated || '');
             if (!remoteNewer) { S.markSynced(key, { fileId: f.id, version: f.version }, '__keep_dirty__'); continue; }
-            if (key.startsWith('batch:') && hooks.keepConflictCopy) { hooks.keepConflictCopy(key, S.get(key)); notes.push('Kept your local edits as a copy of the batch'); }
+            if (key.startsWith('batch:') && hooks.keepConflictCopy) { hooks.keepConflictCopy(key, S.get(key)); notes.push('Sync conflict: local edits kept as a copy of the batch'); }
             else notes.push(`Took the newer ${key} from Drive`);
           }
           const data = await download(f.id);
@@ -192,7 +192,7 @@
         setStatus('ok', 'Synced with Drive');
         if (changed.length || notes.length) S.emit({ type: 'remote', changed, notes });
       } catch (e) {
-        if (e instanceof AuthError) setStatus('signin', 'Tap to sync with Drive');
+        if (e instanceof AuthError) setStatus('signin', 'Sign-in needed to sync');
         else if (!navigator.onLine || e instanceof TypeError) setStatus('offline', 'Offline: changes are kept on this device');
         else setStatus('error', e.message || 'Sync failed');
         if (interactive) throw e;

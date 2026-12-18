@@ -50,7 +50,7 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   }
   const A = await device('PC'), B = await device('phone');
   const names = p => p.evaluate(() => Object.values(JSON.parse(JSON.stringify(Store.keys().filter(k => k.startsWith('batch:')).map(k => Store.get(k).name)))));
-  await A.goto(BASE + '#batches'); await A.click('text=Start from an example Altbier'); await A.waitForTimeout(600);
+  await A.goto(BASE + '#batches'); await A.click('text=Load example Altbier'); await A.waitForTimeout(600);
   await A.goto(BASE + '#settings'); await A.click('text=Connect Google Drive'); await A.waitForTimeout(800);
   console.log('Drive files after A connect:', Object.values(files).map(f => `${f.name}${f.trashed ? ' (trashed)' : ''}`));
   console.log('A label:', await A.textContent('#sync'), 'toast:', await A.textContent('#toast'));

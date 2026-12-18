@@ -14,7 +14,7 @@ const APP_VERSION = '1.0.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
-  name: 'My brewery',
+  name: 'Brewery',
   mashTun: '10 gal Igloo cooler with braided stainless hose', mashTunL: 10 * GAL, mashDeadL: 0.1 * GAL, sparge: 'Batch sparge',
   kettle: 'Keggle with valve, sight glass and thermometer; propane burner', kettleL: 15.5 * GAL, kettleLossL: 0.75 * GAL,
   boilOffLph: 1.25 * GAL, effPct: 72, absorbLpkg: 0.12 * GAL * LB, thicknessLpkg: 1.5 / 4 * GAL * LB, shrinkPct: 4,
@@ -109,7 +109,7 @@ function save(path) {
 function flush(path) {
   delete pend[path];
   const data = docFor(path), key = keyOf(path);
-  if (data) { if (!Store.put(key, JSON.parse(JSON.stringify(data)))) toast('This device is out of storage space. Export a backup and delete old batches.'); }
+  if (data) { if (!Store.put(key, JSON.parse(JSON.stringify(data)))) toast('Device storage full. Export a backup and delete old batches.'); }
   else Store.remove(key);
   scheduleSync();
 }
@@ -224,8 +224,8 @@ function calc(b) {
     out.RA = C.residualAlk(out.alkMeq, ionsT.Ca, ionsT.Mg);
   }
   out.warn = [];
-  if (v.mashFill > (+eq.mashTunL || Infinity)) out.warn.push(`The mash needs about ${fmtU('vol', v.mashFill)} of space, more than your ${fmtU('vol', +eq.mashTunL)} mash tun.`);
-  if (v.preHot > (+eq.kettleL || Infinity) * 0.85) out.warn.push(`Pre-boil volume ${fmtU('vol', v.preHot)} is close to your kettle's ${fmtU('vol', +eq.kettleL)}. Watch for boil-overs.`);
+  if (v.mashFill > (+eq.mashTunL || Infinity)) out.warn.push(`The mash needs about ${fmtU('vol', v.mashFill)} of space, more than the ${fmtU('vol', +eq.mashTunL)} mash tun.`);
+  if (v.preHot > (+eq.kettleL || Infinity) * 0.85) out.warn.push(`Pre-boil volume ${fmtU('vol', v.preHot)} is above 85% of the ${fmtU('vol', +eq.kettleL)} kettle. Boil-over risk.`);
   return out;
 }
 const latest = (b, stage, qty) => b.log.filter(e => e.stage === stage && e.qty === qty && e.value !== '' && e.value != null).sort((a, c) => (c.t || '').localeCompare(a.t || ''))[0];
@@ -305,7 +305,7 @@ const ACT = {
     S.batches[b.id] = b; selectBatch(b.id); save('batches/' + b.id); go('recipe');
   },
   open(t) { selectBatch(t.dataset.id); go('recipe'); },
-  dupBatch(t, b) { const n = structuredClone(b); n.id = uid(); n.name = b.name + ' (copy)'; n.log = []; n.tasting = ''; n.status = 'Planning'; n.date = localDate(); n.created = new Date().toISOString(); S.batches[n.id] = n; selectBatch(n.id); save('batches/' + n.id); render(); toast('Batch copied, with an empty notebook'); },
+  dupBatch(t, b) { const n = structuredClone(b); n.id = uid(); n.name = b.name + ' (copy)'; n.log = []; n.tasting = ''; n.status = 'Planning'; n.date = localDate(); n.created = new Date().toISOString(); S.batches[n.id] = n; selectBatch(n.id); save('batches/' + n.id); render(); toast('Batch copied with an empty notebook'); },
   delBatch(t, b) {
     const copy = structuredClone(b); delete S.batches[b.id]; save('batches/' + b.id);
     selectBatch(Object.keys(S.batches)[0] || null); go('batches');
@@ -323,7 +323,7 @@ const ACT = {
     const sc = g('ls');
     const entry = { id: uid(), t: logEdited ? g('lt') : localDT(), stage: g('lstage'), qty, value: qty === 'note' ? '' : value, sampleC: sc === '' ? '' : fromD('temp', parseFloat(sc)), note: g('ln') };
     if (qty !== 'note' && value === '') { $('#lv').focus(); return; }
-    b.log.push(entry); logEdited = false; lastLog = { stage: entry.stage, qty }; save('batches/' + b.id); render(); toast('Recorded');
+    b.log.push(entry); logEdited = false; lastLog = { stage: entry.stage, qty }; save('batches/' + b.id); render(); toast('Entry recorded');
   },
   delLog(t, b) { const i = b.log.findIndex(e => e.id === t.dataset.id); const e = b.log.splice(i, 1)[0]; save('batches/' + b.id); render(); toast('Entry deleted', () => { b.log.push(e); save('batches/' + b.id); render(); }); },
   recordTrim(t, b) {
@@ -344,12 +344,12 @@ const ACT = {
   addExtra(t, b) { b.extras.push({ gid: uid(), name: '', qty: '', unit: '' }); save('batches/' + b.id); render(); const ins = document.querySelectorAll('[data-k^="b.extras."][data-k$=".name"]'); ins[ins.length - 1]?.focus(); },
   delExtra(t, b) { const i = +t.dataset.i; const x = b.extras.splice(i, 1)[0]; save('batches/' + b.id); render(); toast(`Removed ${x.name || 'item'}`, () => { b.extras.splice(i, 0, x); save('batches/' + b.id); render(); }); },
   have(t, b) { b.shop.have[t.dataset.key] = t.checked; save('batches/' + b.id); refresh(); },
-  async copyShop(t, b) { try { await navigator.clipboard.writeText(shopText(b)); toast('Shopping list copied'); } catch (e) { toast('Could not copy. Use Print instead.'); } },
+  async copyShop(t, b) { try { await navigator.clipboard.writeText(shopText(b)); toast('Shopping list copied'); } catch (e) { toast('Copy failed. Use Print instead.'); } },
   printShop() { print(); },
-  async connect() { try { await Drive.sync({ interactive: true, hooks: { csv: notebookCSV, keepConflictCopy } }); if (Drive.status.state === 'ok') toast('Connected. Your batches are in the Brew lab folder in Drive.'); } catch (e) { toast(e.message || 'Could not connect'); } render(); },
+  async connect() { try { await Drive.sync({ interactive: true, hooks: { csv: notebookCSV, keepConflictCopy } }); if (Drive.status.state === 'ok') toast('Connected. Batches are in the Brew lab folder in Drive.'); } catch (e) { toast(e.message || 'Could not connect'); } render(); },
   syncNow() { runSync(true); },
-  disconnect() { Drive.signOut(); syncLabel({ state: 'off', msg: 'Not connected to Drive' }); render(); toast('Disconnected. Your data stays on this device and in Drive.'); },
-  saveClientId() { const v = ($('#clientId')?.value || '').trim(); if (v && !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(v)) { toast('That does not look like a Google client ID (it ends in .apps.googleusercontent.com).'); return; } Store.setLocal('clientId', v); render(); toast(v ? 'Client ID saved on this device' : 'Client ID cleared'); },
+  disconnect() { Drive.signOut(); syncLabel({ state: 'off', msg: 'Not connected to Drive' }); render(); toast('Disconnected. Data remains on this device and in Drive.'); },
+  saveClientId() { const v = ($('#clientId')?.value || '').trim(); if (v && !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(v)) { toast('Invalid Google client ID (expected suffix .apps.googleusercontent.com).'); return; } Store.setLocal('clientId', v); render(); toast(v ? 'Client ID saved on this device' : 'Client ID cleared'); },
   exportAll() {
     const all = { app: 'brew-lab', exported: new Date().toISOString(), docs: {} };
     for (const k of Store.keys()) all.docs[k] = Store.get(k);
@@ -357,7 +357,7 @@ const ACT = {
   },
   exportCSV(t, b) { download(`${b.date} ${b.name} notebook.csv`, notebookCSV(b), 'text/csv'); },
   importAll() { $('#importFile').click(); },
-  resetEq() { const old = structuredClone(S.eq); S.eq = { ...structuredClone(DEF_EQ), custom: old.custom }; save('app/equipment'); render(); toast('Equipment reset to the starting defaults', () => { S.eq = old; save('app/equipment'); render(); }); },
+  resetEq() { const old = structuredClone(S.eq); S.eq = { ...structuredClone(DEF_EQ), custom: old.custom }; save('app/equipment'); render(); toast('Equipment reset to defaults', () => { S.eq = old; save('app/equipment'); render(); }); },
 };
 let logEdited = false, lastLog = { stage: 'mash15', qty: 'pH' };
 document.addEventListener('change', e => {
@@ -379,10 +379,10 @@ const unitsBtn = () => `<div class="row" role="group" aria-label="Units"><button
 V.batches = {
   html() {
     const list = Object.values(S.batches).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    if (!list.length) return `<div class="head"><h1>Your batches</h1></div>
-      <div class="empty">${glass(9)}<h2>No batches yet</h2><p class="soft">A batch holds the grain bill, the water plan and everything you measure on brew day.</p>
-      <div class="row"><button class="pri" data-act="newBatch">New batch</button><button data-act="example">Start from an example Altbier</button></div></div>`;
-    return `<div class="head"><h1>Your batches</h1><button class="pri" data-act="newBatch">New batch</button></div>
+    if (!list.length) return `<div class="head"><h1>Batches</h1></div>
+      <div class="empty">${glass(9)}<h2>No batches yet</h2><p class="soft">A batch holds the grain bill, the water plan and all brew-day measurements.</p>
+      <div class="row"><button class="pri" data-act="newBatch">New batch</button><button data-act="example">Load example Altbier</button></div></div>`;
+    return `<div class="head"><h1>Batches</h1><button class="pri" data-act="newBatch">New batch</button></div>
     <div class="bcards">${list.map(b => { const c = calc(b), mp = latest(b, 'mash15', 'pH'); return `<button class="bcard ${b.id === S.cur ? 'on' : ''}" data-act="open" data-id="${esc(b.id)}">${glass(c.grav.srm)}<span><b>${esc(b.name)}</b><span class="soft">${esc(b.style || 'No style set')} · ${esc(b.date)}</span><br><span class="tag">${esc(b.status)}</span> <span class="soft num">${c.ok ? `OG ${r(c.grav.og, 3)} · pHₘ ${r(c.pHp, 2)}${mp ? ` → ${r(mp.value, 2)}` : ''}` : 'No grain bill yet'}</span></span></button>`; }).join('')}</div>`;
   }
 };
@@ -405,13 +405,13 @@ V.recipe = {
           <td class="n"><span class="unit">${inp(`b.grains.${i}.kg`, 'mass', { aria: 'Amount' })}<span>${unitOf('mass')}</span></span></td>
           <td class="n" id="pct${i}"></td><td class="n nw">${r(g.L, 0)} °L</td>
           <td><button class="x" data-act="delGrain" data-i="${i}" aria-label="Remove ${esc(g.name)}">×</button></td></tr>`).join('')}
-        </tbody></table></div><p class="soft" style="margin-top:8px">Malt values are copied into the batch when you pick a malt, so later library edits don't rewrite old records. Edit them in the Malt library.</p>`
-        : `<p class="soft">No malts yet. Add the first one to see volumes, gravity and the water plan.</p>`}
+        </tbody></table></div><p class="soft" style="margin-top:8px">Malt values are copied into the batch when a malt is selected; later library edits do not change existing records. Values are edited in the Malt library.</p>`
+        : `<p class="soft">No malts. Volumes, gravity and the water plan appear once a malt is added.</p>`}
       </section>
       <section class="card"><h2>Brew-day numbers</h2>
         <div class="fields" style="margin-bottom:14px">${fld('Into fermenter', 'b.batchL', 'vol')}${fld('Boil time', 'b.boilMin', 'num', { u: 'min' })}</div>
         <div class="kpis" id="rkpi"></div><div id="rwarn"></div>
-        <p class="soft" style="margin-top:10px">From your equipment profile: efficiency, boil-off, losses and grain absorption. Change them under Equipment.</p>
+        <p class="soft" style="margin-top:10px">From the equipment profile: efficiency, boil-off, losses and grain absorption (Equipment page).</p>
       </section>
     </div>
     <section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Hops</h2><button data-act="addHop">Add hop</button></div>
@@ -422,17 +422,17 @@ V.recipe = {
           <td>${sel(`b.hops.${i}.use`, HOPUSE.map(u => [u, u]), h.use, 'aria-label="Use"')}</td>
           <td class="n"><span class="unit">${inp(`b.hops.${i}.min`, 'num', { d: 0, aria: 'Minutes' })}<span>${h.use === 'Dry hop' ? 'days' : 'min'}</span></span></td>
           <td><button class="x" data-act="delHop" data-i="${i}" aria-label="Remove hop">×</button></td></tr>`).join('')}</tbody></table></div>`
-        : `<p class="soft">No hops yet.</p>`}
+        : `<p class="soft">No hops.</p>`}
     </section>
     <div class="g2" style="margin-top:18px">
       <section class="card"><h2>Yeast</h2><div class="fields">
         <label class="wide">Strain${inp('b.yeast.name', 'text', { ph: 'e.g. German ale (Wyeast 1007)' })}</label>
         <label>Form${sel('b.yeast.form', [['dry', 'Dry'], ['liquid', 'Liquid'], ['slurry', 'Harvested slurry']], b.yeast.form)}</label>
         ${fld('Packs', 'b.yeast.packs', 'num', { d: 0, u: '' })}${fld('Starter volume', 'b.yeast.starterL', 'num', { d: 1, u: 'L' })}
-      </div><p class="soft" style="margin-top:8px">A starter of 1.036 to 1.040 takes about 100 g of dry malt extract per litre. It goes on the shopping list.</p>
+      </div><p class="soft" style="margin-top:8px">Starter at 1.036 to 1.040: about 100 g dry malt extract per litre (added to the shopping list).</p>
       </section>
       <section class="card"><div class="row" style="justify-content:space-between"><h2>Other ingredients</h2><button data-act="addExtra">Add item</button></div>
-        ${b.extras.length ? `<table><tbody>${b.extras.map((x, i) => `<tr><td>${inp(`b.extras.${i}.name`, 'text', { aria: 'Item', ph: 'e.g. Whirlfloc' })}</td><td class="n" style="width:110px">${inp(`b.extras.${i}.qty`, 'num', { d: 1, aria: 'Quantity' })}</td><td style="width:90px">${inp(`b.extras.${i}.unit`, 'text', { aria: 'Unit', ph: 'unit' })}</td><td style="width:44px"><button class="x" data-act="delExtra" data-i="${i}" aria-label="Remove item">×</button></td></tr>`).join('')}</tbody></table>` : `<p class="soft">Finings, nutrients, spices and the like.</p>`}
+        ${b.extras.length ? `<table><tbody>${b.extras.map((x, i) => `<tr><td>${inp(`b.extras.${i}.name`, 'text', { aria: 'Item', ph: 'e.g. Whirlfloc' })}</td><td class="n" style="width:110px">${inp(`b.extras.${i}.qty`, 'num', { d: 1, aria: 'Quantity' })}</td><td style="width:90px">${inp(`b.extras.${i}.unit`, 'text', { aria: 'Unit', ph: 'unit' })}</td><td style="width:44px"><button class="x" data-act="delExtra" data-i="${i}" aria-label="Remove item">×</button></td></tr>`).join('')}</tbody></table>` : `<p class="soft">Finings, nutrients, spices, etc.</p>`}
       </section>
     </div>
     <section class="card" style="margin-top:18px"><h2>Notes</h2><textarea id="f-b-notes" data-k="b.notes" data-kind="text" placeholder="Recipe intent, mash schedule, fermentation plan…">${esc(b.notes)}</textarea></section>
@@ -454,7 +454,7 @@ const IONLAB = { Ca: 'Ca²⁺', Mg: 'Mg²⁺', Na: 'Na⁺', Cl: 'Cl⁻', SO4: 'S
 V.water = {
   html() {
     const b = cur(), w = b.water;
-    return `<div class="head"><div><h1>Water for ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Salts, predicted mash pH and the acid to hit your target.</p></div></div>
+    return `<div class="head"><div><h1>Water for ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Salt additions, predicted mash pH and acid dose for the target pH.</p></div></div>
     <section class="card" style="margin-bottom:18px"><div class="row" style="justify-content:space-between;align-items:flex-start">
       <div><h2>Mash pH</h2><p class="soft">At room temperature (20–25 °C sample).</p></div>
       <label style="width:150px">Target pHₘ${inp('b.water.mashPH', 'num', { step: '0.01', d: 2 })}</label></div>
@@ -463,15 +463,15 @@ V.water = {
       <section class="card"><h2>Ion targets</h2>
         <div class="fields">
           <label>Source water${sel('b.water.source', [['ro', 'RO water'], ['di', '18 MΩ·cm DI'], ['custom', 'Tap or custom (Equipment page)']], w.source)}</label>
-          <label>Starting point<select id="f-preset" data-act="preset">${PRESETS.map(p => `<option value="${p.id}" ${p.id === w.preset ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="custom" ${w.preset === 'custom' ? 'selected' : ''}>My own numbers</option></select></label>
+          <label>Starting point<select id="f-preset" data-act="preset">${PRESETS.map(p => `<option value="${p.id}" ${p.id === w.preset ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="custom" ${w.preset === 'custom' ? 'selected' : ''}>Custom</option></select></label>
         </div>
         <div class="fields" style="margin-top:12px">${C.IONS.map(k => fld(IONLAB[k], 'b.water.target.' + k, 'num', { u: 'mg/L', d: 0 })).join('')}</div>
-        <p class="soft" style="margin-top:8px">Starting points are brewing heuristics from historical water and the literature, not derivations. Tune them with your notebook.</p>
+        <p class="soft" style="margin-top:8px">Starting points are brewing heuristics from historical water and the literature, not derivations. Calibrate against notebook data.</p>
         <h3 style="margin-top:16px">Resulting water <span class="soft" style="font:500 14px Barlow">(all water; green tick = target)</span></h3><div id="ions"></div><div id="ratio" class="soft"></div>
       </section>
       <section class="card"><h2>Salt additions</h2>
         <div class="fields">
-          <label>Method${sel('b.water.mode', [['auto', 'Solve for my targets'], ['manual', 'I\'ll enter grams']], w.mode)}</label>
+          <label>Method${sel('b.water.mode', [['auto', 'Solve for targets'], ['manual', 'Manual (grams)']], w.mode)}</label>
           <label>Where salts go${sel('b.water.split', [['volume', 'Split mash and sparge by volume'], ['mash', 'All in the mash']], w.split)}</label>
         </div>
         ${w.mode === 'auto' ? `<p style="margin:12px 0 4px" class="soft">Salts the solver may use:</p><div class="row">${C.SALTS.filter(s => !s.alkali).map(s => `<label class="row" style="flex-direction:row;gap:6px;color:var(--ink)"><input type="checkbox" data-act="salt" value="${s.id}" ${w.enabled.includes(s.id) ? 'checked' : ''} style="width:20px;min-height:20px">${esc(s.name)}</label>`).join('')}</div>`
@@ -486,8 +486,8 @@ V.water = {
         <label>Planned dose<span class="unit">${inp('b.water.acidPlan', 'num', { d: 1, ph: 'recommended' })}<span>mL</span></span></label></div>
         <div id="acidOut" style="margin-top:12px"></div>
       </section>
-      <section class="card"><h2>Brew-day trim</h2><p class="soft">Read a cooled mash sample 10 to 15 minutes after mash-in.</p>
-        <label style="max-width:220px">I measured pHₘ${inp('b.water.trimPH', 'num', { step: '0.01', d: 2 })}</label>
+      <section class="card"><h2>Brew-day trim</h2><p class="soft">Cooled mash sample, 10 to 15 min after mash-in.</p>
+        <label style="max-width:220px">Measured pHₘ${inp('b.water.trimPH', 'num', { step: '0.01', d: 2 })}</label>
         <div id="trimOut" style="margin-top:12px"></div>
       </section>
     </div>
@@ -497,7 +497,7 @@ V.water = {
     const b = cur(), c = calc(b), w = b.water;
     const g = $('#gauge'); if (!g) return;
     if (!c.ok) {
-      g.innerHTML = ''; $('#ph-sum').innerHTML = `<p class="soft">Add malts on the Recipe page to predict mash pH.</p>`;
+      g.innerHTML = ''; $('#ph-sum').innerHTML = `<p class="soft">Mash pH prediction requires a grain bill (Recipe page).</p>`;
     } else {
       const lo = 5.0, hi = 6.0, pos = x => Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100));
       const meas = latest(b, 'mash15', 'pH');
@@ -522,24 +522,24 @@ V.water = {
     if (c.dose.acidMmol > 0) {
       const now = Math.round(c.planMl * 0.75 * 10) / 10;
       ao.innerHTML = `<div class="call"><span class="soft">Recommended to reach ${r(c.tgt, 2)}</span><div class="big num">${r(c.recMl, 1)} mL</div><span class="soft">${r(c.dose.acidMmol, 1)} mmol ${esc(c.acid.name)}</span></div>
-      ${w.acidPlan != null && w.acidPlan !== '' ? `<p style="margin-top:10px">You've planned ${r(c.planMl, 1)} mL. <button class="ghost" data-act="useRec">Use the recommendation</button></p>` : ''}
-      <p style="margin-top:10px"><b>Brew day:</b> add <b>${r(now, 1)} mL</b> to the strike water (75%) and hold back <b>${r(c.planMl - now, 1)} mL</b> for the trim. Missing high is the easy side to fix.</p>
+      ${w.acidPlan != null && w.acidPlan !== '' ? `<p style="margin-top:10px">Planned: ${r(c.planMl, 1)} mL. <button class="ghost" data-act="useRec">Use recommended dose</button></p>` : ''}
+      <p style="margin-top:10px"><b>Brew day:</b> add <b>${r(now, 1)} mL</b> to the strike water (75%) and hold back <b>${r(c.planMl - now, 1)} mL</b> for the trim. Undershooting the dose is easier to correct than overshooting.</p>
       <div class="row"><button data-act="recordAcid" data-ml="${now}" data-stage="mash15">Log ${r(now, 1)} mL added</button></div>
-      <p class="soft" style="margin-top:8px">RO sparge water needs no acid.</p>`;
+      <p class="soft" style="margin-top:8px">RO sparge water requires no acid.</p>`;
     } else {
       const sodaG = c.dose.sodaMmol * 84.007 / 1000, limeG = c.dose.limeMmol * 74.093 / 1000;
-      ao.innerHTML = `<div class="call"><span class="soft">No acid needed. The mash predicts ${r(c.pH0, 2)}, below target.</span><div class="big num">${r(sodaG, 1)} g</div><span class="soft">baking soda in the mash, or ${r(limeG, 1)} g slaked lime</span></div>
+      ao.innerHTML = `<div class="call"><span class="soft">No acid required. Predicted pHₘ ${r(c.pH0, 2)} is below target.</span><div class="big num">${r(sodaG, 1)} g</div><span class="soft">baking soda in the mash, or ${r(limeG, 1)} g slaked lime</span></div>
         <div class="row" style="margin-top:10px"><button data-act="addSoda" data-g="${sodaG}">Add ${r(sodaG, 1)} g baking soda to the plan</button></div>`;
     }
     // trim
     const meas = +w.trimPH, to = $('#trimOut');
-    if (!(meas > 3 && meas < 8)) to.innerHTML = `<p class="soft">Enter your reading. The trim uses the mash buffer capacity β = ${r(c.beta, 0)} mEq/pH.</p>`;
+    if (!(meas > 3 && meas < 8)) to.innerHTML = `<p class="soft">Enter the measured pH. The trim uses the mash buffer capacity β = ${r(c.beta, 0)} mEq/pH.</p>`;
     else {
       const d = meas - c.tgt;
       if (Math.abs(d) < 0.02) to.innerHTML = `<div class="call"><div class="big">On target</div><span class="soft">No addition needed.</span></div>`;
-      else if (d > 0) { const n = c.beta * d / c.fa, ml = n / c.acid.mmolPerUnit; to.innerHTML = `<div class="call"><span class="soft">Add</span><div class="big num">${r(ml, 1)} mL</div><span class="soft">${esc(c.acid.name)} (${r(n, 1)} mmol). Stir, wait 5 min, read again.</span></div>`; }
-      else { const n = c.beta * -d / (1 + C.carb(c.tgt).q), gr = n * 84.007 / 1000; to.innerHTML = `<div class="call"><span class="soft">Reading is ${r(-d, 2)} low. If it matters, add</span><div class="big num">${r(gr, 1)} g</div><span class="soft">baking soda. Stir, wait 5 min, read again.</span></div>`; }
-      to.innerHTML += `<div class="row" style="margin-top:10px"><button data-act="recordTrim">Save this reading to the notebook</button>${d > 0.02 ? `<button data-act="recordAcid" data-ml="${r(c.beta * d / c.fa / c.acid.mmolPerUnit, 1)}" data-stage="mash15">Log the trim addition</button>` : ''}</div>`;
+      else if (d > 0) { const n = c.beta * d / c.fa, ml = n / c.acid.mmolPerUnit; to.innerHTML = `<div class="call"><span class="soft">Add</span><div class="big num">${r(ml, 1)} mL</div><span class="soft">${esc(c.acid.name)} (${r(n, 1)} mmol). Stir, wait 5 min, re-measure.</span></div>`; }
+      else { const n = c.beta * -d / (1 + C.carb(c.tgt).q), gr = n * 84.007 / 1000; to.innerHTML = `<div class="call"><span class="soft">Reading is ${r(-d, 2)} below target. Optional correction:</span><div class="big num">${r(gr, 1)} g</div><span class="soft">baking soda. Stir, wait 5 min, re-measure.</span></div>`; }
+      to.innerHTML += `<div class="row" style="margin-top:10px"><button data-act="recordTrim">Save reading to notebook</button>${d > 0.02 ? `<button data-act="recordAcid" data-ml="${r(c.beta * d / c.fa / c.acid.mmolPerUnit, 1)}" data-stage="mash15">Log trim addition</button>` : ''}</div>`;
     }
     // working
     const T = c.terms;
@@ -567,7 +567,7 @@ V.notebook = {
   html() {
     const b = cur();
     const sorted = [...b.log].sort((a, c) => (a.t || '').localeCompare(c.t || ''));
-    return `<div class="head"><div><h1>Notebook: ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Every reading, against what the plan predicted.</p></div></div>
+    return `<div class="head"><div><h1>Notebook: ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Readings compared with predicted values.</p></div></div>
     <div class="g2">
       <section class="card"><h2>Record a measurement</h2>
         <div class="fields">
@@ -578,16 +578,16 @@ V.notebook = {
           <label>Time<input id="lt" type="datetime-local" value="${localDT()}"></label>
           <label class="wide">Note<input id="ln" type="text" placeholder="Optional"></label>
         </div>
-        <div class="row" style="margin-top:12px"><button class="pri" data-act="addLog">Record</button><span class="soft">Time is stamped when you press Record unless you change it.</span></div>
+        <div class="row" style="margin-top:12px"><button class="pri" data-act="addLog">Record</button><span class="soft">Timestamp is taken at Record unless edited.</span></div>
       </section>
       <section class="card"><h2>Predicted vs measured</h2><div class="scroll"><table class="pm" id="pvm"></table></div></section>
     </div>
     <section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Log</h2>${sorted.length ? '<button data-act="exportCSV">Download CSV</button>' : ''}</div>
       ${sorted.length ? `<div class="scroll"><table class="stack" id="log"><thead><tr><th>Time</th><th>Stage</th><th>What</th><th class="n">Value</th><th class="n">Sample</th><th>Note</th><th></th></tr></thead><tbody>
       ${sorted.map(e => `<tr><td class="num">${esc((e.t || '').replace('T', ' '))}</td><td>${esc(stageName(e.stage))}</td><td>${esc((QTYS.find(q => q[0] === e.qty) || ['', e.qty])[1])}</td><td class="n">${esc(fmtLog(e))}</td><td class="n">${e.sampleC !== '' && e.sampleC != null ? esc(fmtU('temp', e.sampleC, 0)) : ''}</td><td>${esc(e.note)}</td><td><button class="x" data-act="delLog" data-id="${esc(e.id)}" aria-label="Delete entry">×</button></td></tr>`).join('')}
-      </tbody></table></div>` : `<p class="soft">Nothing recorded yet. Brew-day readings go here: mash pH, gravities, volumes, temperatures.</p>`}
+      </tbody></table></div>` : `<p class="soft">No entries. Brew-day readings (mash pH, gravities, volumes, temperatures) are listed here.</p>`}
     </section>
-    <section class="card" style="margin-top:18px"><h2>Tasting notes</h2><textarea id="f-b-tasting" data-k="b.tasting" data-kind="text" placeholder="Appearance, aroma, flavour, mouthfeel, what to change next time…">${esc(b.tasting)}</textarea></section>`;
+    <section class="card" style="margin-top:18px"><h2>Tasting notes</h2><textarea id="f-b-tasting" data-k="b.tasting" data-kind="text" placeholder="Appearance, aroma, flavour, mouthfeel, changes for next batch…">${esc(b.tasting)}</textarea></section>`;
   },
   after() { const q = $('#lq'); if (q) q.dispatchEvent(new Event('change', { bubbles: true })); },
   out() {
@@ -676,16 +676,16 @@ function shopText(b) {
 V.shop = {
   html() {
     const b = cur();
-    return `<div class="head"><div><h1>Shopping list</h1><p class="soft" style="margin:6px 0 0">For ${esc(b.name)}, from the recipe and the water plan. Tick what you already have.</p></div>
+    return `<div class="head"><div><h1>Shopping list</h1><p class="soft" style="margin:6px 0 0">${esc(b.name)}: derived from the recipe and the water plan. Items already in stock can be ticked off.</p></div>
       <div class="row noprint"><button data-act="copyShop">Copy as text</button><button data-act="printShop">Print</button></div></div>
       <div id="shopOut"></div>`;
   },
   out() {
     const b = cur(), el = $('#shopOut'); if (!el) return;
     const groups = shopItems(b);
-    if (!groups.length) { el.innerHTML = `<div class="empty">${glass(6)}<h2>Nothing to buy yet</h2><p class="soft">Add malts, hops and yeast on the Recipe page.</p><button class="pri" onclick="location.hash='recipe'">Go to the recipe</button></div>`; return; }
+    if (!groups.length) { el.innerHTML = `<div class="empty">${glass(6)}<h2>Empty list</h2><p class="soft">Add malts, hops and yeast on the Recipe page.</p><button class="pri" onclick="location.hash='recipe'">Open recipe</button></div>`; return; }
     const left = groups.reduce((a, g) => a + g.items.filter(it => !b.shop.have[it.key]).length, 0);
-    el.innerHTML = `<p class="soft noprint">${left ? `${left} item${left > 1 ? 's' : ''} to buy` : 'You have everything. Happy brewing.'}</p><div class="grid">${groups.map(g => `<section class="card shop"><h2>${esc(g.title)}</h2><ul>
+    el.innerHTML = `<p class="soft noprint">${left ? `${left} item${left > 1 ? 's' : ''} to buy` : 'All items in stock.'}</p><div class="grid">${groups.map(g => `<section class="card shop"><h2>${esc(g.title)}</h2><ul>
       ${g.items.map(it => `<li class="${b.shop.have[it.key] ? 'got' : ''}"><label><input type="checkbox" data-act="have" data-key="${esc(it.key)}" ${b.shop.have[it.key] ? 'checked' : ''}><span><b>${esc(it.name)}</b><span class="soft">${esc(it.note)}</span></span><span class="num amt">${esc(it.amount)}</span></label></li>`).join('')}
       </ul></section>`).join('')}</div>`;
   }
@@ -696,31 +696,31 @@ V.settings = {
   html() {
     const id = Drive.clientId(), linked = Store.getLocal('linked', false), fromCfg = !!window.BREWLAB_CONFIG?.googleClientId && !Store.getLocal('clientId', '');
     const st = Drive.status, last = st.last ? new Date(st.last).toLocaleString() : 'never';
-    return `<div class="head"><div><h1>Settings</h1><p class="soft" style="margin:6px 0 0">Your data lives on this device and in your own Google Drive.</p></div>${unitsBtn()}</div>
+    return `<div class="head"><div><h1>Settings</h1><p class="soft" style="margin:6px 0 0">Data is stored on this device and in Google Drive.</p></div>${unitsBtn()}</div>
     <div class="grid">
       <section class="card"><h2>Google Drive</h2>
-        ${!id ? `<p>To sync between your PC and phone, Brew lab needs a Google OAuth client ID. It is public, not a secret.</p>`
-        : linked ? `<p><span class="tag">Connected</span> Files are in the <b>Brew lab</b> folder in your Drive. Last sync: ${esc(last)}.</p>
-          <p class="soft">The app can see only the files it created (drive.file scope). Google asks you to sign in again about once an hour; tap the sync button when it does.</p>
+        ${!id ? `<p>Sync between devices requires a Google OAuth client ID (public, not a secret).</p>`
+        : linked ? `<p><span class="tag">Connected</span> Files are in the <b>Brew lab</b> folder in Drive. Last sync: ${esc(last)}.</p>
+          <p class="soft">The app can see only the files it created (drive.file scope). The Google token expires after about one hour; the sync button then requests a new sign-in.</p>
           <div class="row"><button class="pri" data-act="syncNow">Sync now</button><button class="ghost" data-act="disconnect">Disconnect</button></div>`
-        : `<p>Keep your batches in your own Google Drive, as plain JSON and CSV files you can open without the app.</p><div class="row"><button class="pri" data-act="connect">Connect Google Drive</button></div>`}
+        : `<p>Stores batches in Google Drive as plain JSON and CSV files, readable without the app.</p><div class="row"><button class="pri" data-act="connect">Connect Google Drive</button></div>`}
         <details ${id ? '' : 'open'}><summary>Google client ID</summary>
-          <p class="soft">${fromCfg ? 'Set for every device by the app’s configuration. You can override it on this device.' : 'Stored on this device only.'}</p>
+          <p class="soft">${fromCfg ? 'Set for all devices in config.js. A value entered here overrides it on this device.' : 'Stored on this device only.'}</p>
           <label>Client ID<input id="clientId" type="text" spellcheck="false" autocomplete="off" value="${esc(Store.getLocal('clientId', ''))}" placeholder="${esc(fromCfg ? id : '1234…apps.googleusercontent.com')}"></label>
           <div class="row" style="margin-top:10px"><button data-act="saveClientId">Save</button></div>
         </details>
       </section>
       <section class="card"><h2>Backup</h2>
-        <p>Download everything (equipment, malt library, every batch and notebook) as one JSON file, or restore from one.</p>
+        <p>Full export (equipment, malt library, all batches and notebooks) as one JSON file, and restore from such a file.</p>
         <div class="row"><button data-act="exportAll">Export backup</button><button data-act="importAll">Restore from a backup</button><input type="file" id="importFile" accept="application/json,.json" hidden></div>
-        <p class="soft" style="margin-top:10px">Restoring replaces documents with the same name and keeps everything else.</p>
+        <p class="soft" style="margin-top:10px">Restore replaces documents with the same key and keeps all others.</p>
       </section>
       <section class="card"><h2>Fridge link</h2>
-        <p class="soft">Coming in a later phase: live beer and fridge temperatures and setpoints from Home Assistant, over your Tailscale HTTPS address. Each batch already has a place to archive its fermentation readings.</p>
+        <p class="soft">Coming in a later phase: live beer and fridge temperatures and setpoints from Home Assistant, over the Tailscale HTTPS address. Each batch already has a place to archive its fermentation readings.</p>
       </section>
       <section class="card"><h2>About</h2>
         <p>Brew lab ${APP_VERSION}. Works offline once installed. <a href="../">Home</a> · <a href="../privacy.html">Privacy</a> · <a href="https://github.com/dkuncick/brew-lab">Source</a></p>
-        <p class="soft">This device holds ${Store.keys().length} document${Store.keys().length === 1 ? '' : 's'}; ${Store.dirtyCount()} waiting to sync.</p>
+        <p class="soft">This device: ${Store.keys().length} document${Store.keys().length === 1 ? '' : 's'}; ${Store.dirtyCount()} waiting to sync.</p>
       </section>
     </div>`;
   }
@@ -740,7 +740,7 @@ document.addEventListener('change', async e => {
     let n = 0;
     for (const [k, v] of Object.entries(all.docs)) if (/^(equipment|malts|settings|batch:[\w-]+)$/.test(k) && v && typeof v === 'object') { Store.put(k, v); n++; }
     readAll(); render(); scheduleSync(500); toast(`Restored ${n} document${n === 1 ? '' : 's'}`);
-  } catch (err) { toast('That file is not a Brew lab backup.'); }
+  } catch (err) { toast('Not a Brew lab backup file.'); }
   e.target.value = '';
 });
 
@@ -748,7 +748,7 @@ document.addEventListener('change', async e => {
 V.equipment = {
   html() {
     const e = S.eq;
-    return `<div class="head"><div><h1>Equipment</h1><p class="soft" style="margin:6px 0 0">Entered once, used by every batch. Calibrate the starting defaults from your notebook.</p></div>${unitsBtn()}</div>
+    return `<div class="head"><div><h1>Equipment</h1><p class="soft" style="margin:6px 0 0">Shared by all batches. Defaults are to be calibrated from notebook data.</p></div>${unitsBtn()}</div>
     <div class="grid">
       <section class="card"><h2>Mash</h2><div class="fields">
         <label class="wide">Mash tun${inp('eq.mashTun', 'text')}</label>${fld('Capacity', 'eq.mashTunL', 'vol')}${fld('Dead space', 'eq.mashDeadL', 'vol')}
@@ -771,8 +771,8 @@ V.equipment = {
         <div class="fields">${['Ca', 'Mg', 'Na', 'Cl', 'SO4'].map(k => fld(IONLAB[k], 'eq.custom.' + k, 'num', { u: 'mg/L' })).join('')}${fld('Alkalinity', 'eq.custom.alk', 'num', { u: 'ppm CaCO₃' })}${fld('pH', 'eq.custom.pH', 'num')}</div>
       </section>
     </div>
-    <section class="card" style="margin-top:18px"><h2>Notes</h2><textarea id="f-eq-notes" data-k="eq.notes" data-kind="text" placeholder="Calibration notes, quirks of your system…">${esc(e.notes)}</textarea>
-    <div class="row" style="margin-top:12px"><button class="ghost" data-act="resetEq">Reset to the starting defaults</button></div></section>`;
+    <section class="card" style="margin-top:18px"><h2>Notes</h2><textarea id="f-eq-notes" data-k="eq.notes" data-kind="text" placeholder="Calibration notes, system quirks…">${esc(e.notes)}</textarea>
+    <div class="row" style="margin-top:12px"><button class="ghost" data-act="resetEq">Reset to defaults</button></div></section>`;
   }
 };
 
@@ -780,17 +780,17 @@ V.equipment = {
 const KINDS = [['base', 'Base / kilned'], ['crystal', 'Crystal / caramel'], ['roast', 'Roasted'], ['acid', 'Acidulated'], ['adjunct', 'Adjunct']];
 V.malts = {
   html() {
-    return `<div class="head"><div><h1>Malt library</h1><p class="soft" style="margin:6px 0 0">pHᵢ⁰ is the distilled-water mash pH; bᵢ the buffering capacity in mEq/(kg·pH). Estimates come from type and colour; your notebook will replace them with your own values.</p></div><button class="pri" data-act="addMalt">Add malt</button></div>
+    return `<div class="head"><div><h1>Malt library</h1><p class="soft" style="margin:6px 0 0">pHᵢ⁰ is the distilled-water mash pH; bᵢ the buffering capacity in mEq/(kg·pH). Estimates are derived from type and colour; measured values replace them.</p></div><button class="pri" data-act="addMalt">Add malt</button></div>
     <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Type</th><th>Colour [°L]</th><th>Extract [ppg]</th><th>pHᵢ⁰</th><th>bᵢ</th><th>Lactic [%]</th><th>Source</th><th></th></tr></thead><tbody>
     ${S.malts.map((m, i) => `<tr><td>${inp(`malts.${i}.name`, 'text', { aria: 'Name' })}</td>
       <td><select data-act="kind" data-i="${i}" aria-label="Type">${KINDS.map(([v, t]) => `<option value="${v}" ${v === m.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
       <td>${inp(`malts.${i}.L`, 'num', { d: 1, aria: 'Colour' })}</td><td>${inp(`malts.${i}.ppg`, 'num', { d: 0, aria: 'Extract' })}</td>
       <td>${inp(`malts.${i}.pHDI`, 'num', { d: 2, step: '0.01', aria: 'pH DI' })}</td><td>${inp(`malts.${i}.b`, 'num', { d: 0, aria: 'Buffer' })}</td>
       <td>${m.kind === 'acid' ? inp(`malts.${i}.acidPct`, 'num', { d: 1, aria: 'Lactic acid percent' }) : ''}</td>
-      <td>${m.src === 'est' ? '<span class="soft">Estimate</span>' : `<span class="tag">Yours</span> <button class="ghost" data-act="estMalt" data-i="${i}">Re-estimate</button>`}</td>
+      <td>${m.src === 'est' ? '<span class="soft">Estimate</span>' : `<span class="tag">Measured</span> <button class="ghost" data-act="estMalt" data-i="${i}">Re-estimate</button>`}</td>
       <td><button class="x" data-act="delMalt" data-i="${i}" aria-label="Remove ${esc(m.name)}">×</button></td></tr>`).join('')}
     </tbody></table></div>
-    <p class="soft" style="margin-top:10px">For acidulated malt the lactic acid is counted separately and the malt itself is treated like a pale base malt. Use your maltster's spec (typically 2 to 4%).</p></section>`;
+    <p class="soft" style="margin-top:10px">For acidulated malt the lactic acid is counted separately and the malt itself is treated like a pale base malt. Use the maltster's specification (typically 2 to 4%).</p></section>`;
   }
 };
 
@@ -841,7 +841,7 @@ V.method = {
       <p class="soft">Volumes and gravity use US units internally for the gravity formula; the app stores everything in SI and converts for display.</p>
     </section>
     <section class="card" style="margin-top:18px"><h2>Sources and limits</h2>
-      <p>Malt pH<sub>i</sub><sup>0</sup> and b<sub>i</sub> defaults are colour-based estimates in the range of Kai Troester's titrations (<a href="https://braukaiser.com">braukaiser.com</a>); measured values for your own malts will beat them. Ion targets follow Palmer and Kaminski, <i>Water</i> (Brewers Publications, 2013) and common style ranges. Kolbach's factors 3.5 and 7 are empirical. The model treats the mash as closed to CO₂ and ignores temperature effects on pK; that is why every reading is taken on a cooled sample.</p>
+      <p>Malt pH<sub>i</sub><sup>0</sup> and b<sub>i</sub> defaults are colour-based estimates in the range of Kai Troester's titrations (<a href="https://braukaiser.com">braukaiser.com</a>); measured values for the actual malts are more accurate. Ion targets follow Palmer and Kaminski, <i>Water</i> (Brewers Publications, 2013) and common style ranges. Kolbach's factors 3.5 and 7 are empirical. The model treats the mash as closed to CO₂ and ignores temperature effects on pK; that is why every reading is taken on a cooled sample.</p>
     </section>`;
   }
 };
@@ -849,14 +849,14 @@ V.method = {
 // ---------- Install (PWA) and offline ----------
 let installEvt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; const b = $('#install'); if (b) b.hidden = false; });
-addEventListener('appinstalled', () => { installEvt = null; const b = $('#install'); if (b) b.hidden = true; toast('Brew lab is installed'); });
+addEventListener('appinstalled', () => { installEvt = null; const b = $('#install'); if (b) b.hidden = true; toast('Brew lab installed'); });
 $('#install').onclick = async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#install').hidden = true; };
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').then(reg => {
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
       w?.addEventListener('statechange', () => {
-        if (w.state === 'installed' && navigator.serviceWorker.controller) toast('A new version of Brew lab is ready', () => { w.postMessage('skipWaiting'); }, 'Reload');
+        if (w.state === 'installed' && navigator.serviceWorker.controller) toast('New version of Brew lab available', () => { w.postMessage('skipWaiting'); }, 'Reload');
       });
     });
   }).catch(() => { });

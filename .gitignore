@@ -1,0 +1,6 @@
+# ESPHome secrets, never commit
+secrets.yaml
+.esphome/
+node_modules/
+.DS_Store
+Thumbs.db

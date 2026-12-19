@@ -11,7 +11,10 @@
     const android = /Android/.test(ua);
     const mobile = ios || android || /Mobile/.test(ua);
     let browser = 'other';
-    if (/Focus\//.test(ua) || /Klar\//.test(ua)) browser = 'focus';
+    // In-app browsers (Android WebView, iOS app views, Facebook/Instagram/Google app): no install.
+    const webview = /; wv\)/.test(ua) || /FBAN|FBAV|Instagram|Line\/|GSA\/|Snapchat/.test(ua) || (ios && /AppleWebKit/.test(ua) && !/Safari\//.test(ua));
+    if (webview) browser = 'webview';
+    else if (/Focus\//.test(ua) || /Klar\//.test(ua)) browser = 'focus';
     else if (/FxiOS\//.test(ua) || /Firefox\//.test(ua)) browser = 'firefox';
     else if (/EdgA?\/|EdgiOS\//.test(ua)) browser = 'edge';
     else if (/SamsungBrowser\//.test(ua)) browser = 'samsung';
@@ -22,12 +25,15 @@
     const standalone = !!o.standalone;
     // Firefox and Firefox Focus: storage may be erased by browser settings or on close; no desktop install.
     const risk = !standalone && (browser === 'firefox' || browser === 'focus');
-    return { ua, os, browser, mobile, standalone, risk };
+    // How this browser installs: 'prompt' (one-tap dialog), 'ios' (Share → Add to Home Screen), 'other'.
+    const install = standalone ? 'installed' : !ios && ['chrome', 'edge', 'samsung', 'opera'].includes(browser) ? 'prompt' : ios && browser === 'safari' ? 'ios' : 'other';
+    return { ua, os, browser, mobile, standalone, risk, install };
   }
 
   // Installation steps for this browser, as short HTML-free lines.
   function installSteps(e) {
     if (e.standalone) return ['Running as an installed app.'];
+    if (e.browser === 'webview') return ['This page is open inside another app, which cannot install web apps.', `Copy the app address and open it in ${e.os === 'ios' ? 'Safari' : 'Chrome'}.`];
     if (e.browser === 'focus') return ['Firefox Focus erases all site data when it closes, including batches.', 'Open the app address in Chrome, then menu ⋮ → Add to Home screen → Install.'];
     if (e.os === 'ios') return e.browser === 'safari'
       ? ['Share button → Add to Home Screen → Add.']

@@ -12,6 +12,8 @@ const UA = {
   androidFirefox: 'Mozilla/5.0 (Android 15; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0',
   focusLegacy: 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Focus/8.0 Chrome/90.0 Mobile Safari/537.36',
   iosSafari: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+  androidWebview: 'Mozilla/5.0 (Linux; Android 15; Pixel 8 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.0.0 Mobile Safari/537.36',
+  iosAppView: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
   iosChrome: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0 Mobile/15E148 Safari/604.1',
 };
 
@@ -28,6 +30,16 @@ test('browser and OS detection', () => {
   t('iosChrome', 'chrome', 'ios', false);
   assert.strictEqual(S.env(UA.winFirefox, { standalone: true }).risk, false, 'installed app is not flagged');
   assert.strictEqual(S.env(UA.iosSafari).mobile, true);
+});
+
+test('install method per browser', () => {
+  const m = k => S.env(UA[k]).install;
+  assert.strictEqual(m('winChrome'), 'prompt'); assert.strictEqual(m('winEdge'), 'prompt'); assert.strictEqual(m('androidChrome'), 'prompt');
+  assert.strictEqual(m('iosSafari'), 'ios'); assert.strictEqual(m('iosChrome'), 'other');
+  assert.strictEqual(m('winFirefox'), 'other'); assert.strictEqual(m('androidWebview'), 'other'); assert.strictEqual(m('iosAppView'), 'other');
+  assert.strictEqual(S.env(UA.androidWebview).browser, 'webview'); assert.strictEqual(S.env(UA.iosAppView).browser, 'webview');
+  assert.strictEqual(S.env(UA.winChrome, { standalone: true }).install, 'installed');
+  assert.match(S.installSteps(S.env(UA.androidWebview)).join(' '), /inside another app/);
 });
 
 test('install steps name the right browser path', () => {

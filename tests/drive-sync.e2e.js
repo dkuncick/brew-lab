@@ -5,11 +5,14 @@ const BASE = process.env.BREWLAB_URL || 'http://localhost:8765/brew-lab/app/';
 const { chromium } = require('playwright');
 // ---- in-memory Drive ----
 const files = {}; let seq = 1; let ver = 1;
+let TAG_SEARCH_OFF = false; // simulates Drive search not yet returning appProperties matches
 const now = () => new Date(Date.now() + seq).toISOString();
 function match(f, q) {
   let ok = true;
   const ap = q.match(/appProperties has \{ key='(\w+)' and value='(\w+)' \}/);
-  if (ap) ok = ok && f.appProperties?.[ap[1]] === ap[2];
+  if (ap) ok = ok && !TAG_SEARCH_OFF && f.appProperties?.[ap[1]] === ap[2];
+  const par = [...q.matchAll(/'(\w+)' in parents/g)].map(x => x[1]); if (par.length) ok = ok && (f.parents || []).some(p => par.includes(p));
+  const nm = q.match(/name='([^']+)'/); if (nm) ok = ok && f.name === nm[1];
   const mt = q.match(/mimeType='([^']+)'/); if (mt) ok = ok && f.mimeType === mt[1];
   if (/trashed=false/.test(q)) ok = ok && !f.trashed;
   return ok;
@@ -17,7 +20,9 @@ function match(f, q) {
 const pick = f => ({ id: f.id, name: f.name, version: String(f.version), modifiedTime: f.modifiedTime, createdTime: f.createdTime, appProperties: f.appProperties, parents: f.parents, trashed: !!f.trashed });
 function parseMultipart(body, ct) {
   const b = ct.match(/boundary=(.+)$/)[1]; const parts = body.split('--' + b).slice(1, -1).map(p => p.split('\r\n\r\n').slice(1).join('\r\n\r\n').replace(/\r\n$/, ''));
-  return { meta: JSON.parse(parts[0]), content: parts[1] };
+  const ctype = (body.split('--' + b)[2].match(/Content-Type: ([^;\r\n]+)/) || [])[1];
+  const meta = JSON.parse(parts[0]); if (!meta.mimeType && ctype) meta.mimeType = ctype;
+  return { meta, content: parts[1] };
 }
 async function handle(route) {
   const req = route.request(); const u = new URL(req.url()); const m = req.method();
@@ -82,5 +87,19 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   console.log('after delete A:', await names(A), 'B:', await names(B));
   console.log('Drive:', Object.values(files).map(f => `${f.name}${f.trashed ? ' (trashed)' : ''}`));
   const csv = Object.values(files).find(f => f.name.endsWith('.csv') && !f.trashed); console.log('csv:', csv?.content);
+  // Fresh device (storage wiped), Drive search not returning tags, one batch file without its tag:
+  // connecting restores every batch and does not create a second "Brew lab" folder.
+  await A.evaluate(() => location.hash = 'batches'); await A.click('text=New batch'); await A.waitForTimeout(300);
+  await A.fill('#f-b-name', 'Dunkel No. 1'); await A.waitForTimeout(500); await A.click('#syncBtn'); await A.waitForTimeout(800);
+  const untag = Object.values(files).find(f => f.name.includes('Dunkel No. 1') && f.name.endsWith('.json')); delete untag.appProperties;
+  TAG_SEARCH_OFF = true;
+  const C = await device('wiped PC');
+  await C.goto(BASE + '#batches'); await C.waitForTimeout(300);
+  console.log('C empty state:', (await C.textContent('.empty')).replace(/\s+/g, ' ').trim());
+  await C.click('text=Restore from Google Drive'); await C.waitForTimeout(1200);
+  const cn = await names(C); console.log('C batches after restore:', cn, '| toast:', await C.textContent('#toast'));
+  const roots = Object.values(files).filter(f => f.name === 'Brew lab' && !f.trashed).length;
+  console.log('Brew lab folders:', roots);
+  if (!cn.includes('Dunkel No. 1') || cn.length !== 2 || roots !== 1) { console.error('RESTORE FAILED'); process.exitCode = 1; }
   await br.close();
 })();

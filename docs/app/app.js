@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.4.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -192,7 +192,18 @@ document.addEventListener('focusout', () => setTimeout(() => {
   if (deferRender && !(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) { deferRender = false; render(); }
 }, 0));
 addEventListener('online', () => scheduleSync(500));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleSync(500); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') scheduleSync(500);
+  else { for (const p of Object.keys(pend)) { clearTimeout(pend[p]); flush(p); } runSync(false); } // window hidden or closing: save and push now
+});
+// The Google token lasts about an hour. When it has expired and changes are waiting, the next click
+// renews it (Google closes its window by itself for an account that already granted access).
+let renewAt = 0;
+document.addEventListener('pointerdown', e => {
+  if (e.target.closest('#syncBtn,[data-act="connect"],[data-act="disconnect"]')) return;
+  if (!Store.getLocal('linked', false) || Drive.tokenValid() || !Store.dirtyCount() || Date.now() - renewAt < 60000 || !Drive.clientId()) return;
+  renewAt = Date.now(); runSync(true);
+}, true);
 
 function readAll() {
   const eq = Store.get('equipment'), ml = Store.get('malts'), st = Store.get('settings');
@@ -447,7 +458,16 @@ const ACT = {
   },
   hideRisk() { riskHidden = true; render(); },
   async copyUrl() { try { await navigator.clipboard.writeText(APP_URL); toast('App address copied'); } catch (e) { toast(APP_URL); } },
-  async connect() { try { await Drive.sync({ interactive: true, hooks: { csv: notebookCSV, keepConflictCopy } }); if (Drive.status.state === 'ok') toast('Connected. Batches are in the Brew lab folder in Drive.'); } catch (e) { toast(e.message || 'Could not connect'); } render(); },
+  async connect() {
+    try {
+      await Drive.sync({ interactive: true, hooks: { csv: notebookCSV, keepConflictCopy } });
+      if (Drive.status.state === 'ok') {
+        const u = Store.getLocal('account', null), who = u?.emailAddress ? ` as ${u.emailAddress}` : '', n = Drive.status.pulled || 0, tot = Drive.status.remoteBatches || 0;
+        toast(n ? `Connected${who}. ${n} batch${n > 1 ? 'es' : ''} restored from Google Drive.` : `Connected${who}. ${tot} batch${tot === 1 ? '' : 'es'} in Google Drive, all on this device.`);
+      }
+    } catch (e) { toast(e.message || 'Could not connect'); }
+    render();
+  },
   syncNow() { runSync(true); },
   disconnect() { Drive.signOut(); syncLabel({ state: 'off', msg: 'Not connected to Drive' }); render(); toast('Disconnected. Data remains on this device and in Drive.'); },
   saveClientId() { const v = ($('#clientId')?.value || '').trim(); if (v && !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(v)) { toast('Invalid Google client ID (expected suffix .apps.googleusercontent.com).'); return; } Store.setLocal('clientId', v); render(); toast(v ? 'Client ID saved on this device' : 'Client ID cleared'); },
@@ -486,8 +506,11 @@ V.batches = {
   html() {
     const list = Object.values(S.batches).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     if (!list.length) return `<div class="head"><h1>Batches</h1></div>
-      <div class="empty">${glass(9)}<h2>No batches yet</h2><p class="soft">A batch holds the grain bill, the water plan and all brew-day measurements.</p>
-      <div class="row"><button class="pri" data-act="newBatch">New batch</button><button data-act="example">Load example Altbier</button></div></div>`;
+      <div class="empty">${glass(9)}<h2>No batches on this device</h2>${Drive.clientId() && !Store.getLocal('linked', false)
+        ? `<p class="soft">Batches saved to Google Drive earlier come back with one click. Otherwise start a new batch.</p>
+      <div class="row"><button class="pri" data-act="connect">Restore from Google Drive</button><button data-act="newBatch">New batch</button><button data-act="example">Load example Altbier</button></div></div>`
+        : `<p class="soft">A batch holds the grain bill, the water plan and all brew-day measurements.</p>
+      <div class="row"><button class="pri" data-act="newBatch">New batch</button><button data-act="example">Load example Altbier</button></div></div>`}`;
     return `<div class="head"><h1>Batches</h1><button class="pri" data-act="newBatch">New batch</button></div>
     <div class="bcards">${list.map(b => { const c = calc(b), mp = latest(b, 'mash15', 'pH'); return `<button class="bcard ${b.id === S.cur ? 'on' : ''}" data-act="open" data-id="${esc(b.id)}">${glass(c.grav.srm)}<span><b>${esc(b.name)}</b><span class="soft">${esc(b.style || 'No style set')} · ${esc(b.date)}</span><br><span class="tag">${esc(b.status)}</span> <span class="soft num">${c.ok ? `OG ${r(c.grav.og, 3)} · pHₘ ${r(c.pHp, 2)}${mp ? ` → ${r(mp.value, 2)}` : ''}` : 'No grain bill yet'}</span></span></button>`; }).join('')}</div>`;
   }
@@ -1208,7 +1231,7 @@ function dataCard() {
   const btn = { connect: 'Connect Google Drive', signin: 'Sign in to Google Drive', retry: 'Retry sync' }[lv.next];
   return `<section class="card" id="safetyCard"><h2>Data and sync</h2>
     <p class="status ${lv.id}"><span class="sdot" aria-hidden="true"></span><b>${esc(lv.label)}</b></p>
-    <p class="soft">${esc(lv.detail)}${linked && st.last ? ` Last sync ${esc(new Date(st.last).toLocaleString())}.` : ''}</p>
+    <p class="soft">${esc(lv.detail)}${linked && st.last ? ` Last sync ${esc(new Date(st.last).toLocaleString())}.` : ''}${linked && Store.getLocal('account', null)?.emailAddress ? ` Google account: ${esc(Store.getLocal('account').emailAddress)}.` : ''}</p>
     ${!id ? '<p>Drive sync requires a Google OAuth client ID (advanced settings below).</p>' : ''}
     <div class="row">${btn ? `<button class="pri" data-act="connect">${btn}</button>` : linked ? '<button data-act="syncNow">Sync now</button>' : ''}${linked ? '<button class="ghost" data-act="disconnect">Disconnect</button>' : ''}</div>
     <p class="soft" style="margin-top:10px">Drive copy: plain JSON and CSV files in the Brew lab folder; the app can see only files it created.</p>

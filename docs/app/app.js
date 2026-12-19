@@ -742,6 +742,7 @@ V.yeast = {
           <td class="n" id="sdme${i}"></td><td class="n" id="sinoc${i}"></td><td class="n" id="send${i}"></td><td><button class="x" data-act="delStep" data-i="${i}" aria-label="Remove step">×</button></td></tr>`).join('')}
         </tbody></table></div>` : `<p class="soft">No starter steps. "Suggest steps" sizes the smallest starter that reaches the target count, using the flask and stir plate from the Equipment page.</p>`}
       <div id="stOut" style="margin-top:12px"></div>
+      <h3 style="margin-top:16px">Preparation</h3><ol id="prep" class="steps"></ol>
       <h3 style="margin-top:16px">Timeline</h3><div class="fields" style="max-width:520px"><label>Pitch time on brew day${dtIn('b.yeast.starter.pitchTime', 'time')}</label>
         <label class="row" style="flex-direction:row;gap:8px;color:var(--ink);align-self:end;min-height:44px"><input type="checkbox" data-k="b.yeast.starter.crash" ${y.starter.crash ? 'checked' : ''} style="width:20px;min-height:20px">Cold crash 24 h and decant</label></div>
       <ol id="tl" class="steps"></ol>
@@ -806,6 +807,7 @@ V.yeast = {
     if ($('#stOut')) {
       (k.st?.steps || runSteps(b)).forEach((st, i) => { const a = $('#sdme' + i), bb = $('#sinoc' + i), c = $('#send' + i); if (a) a.textContent = r(st.dme, 0) + ' g'; if (bb) bb.textContent = r(st.inoc, 2) + ' B/g'; if (c) c.textContent = r(st.end, 0) + ' B'; });
       $('#stOut').innerHTML = !y.starter.use ? '<p class="soft">Starter not in use.</p>' : k.st ? `<p>Starting cells ${r(k.src, 0)} B → <b>${r(k.st.cells, 0)} B</b> after ${k.st.steps.length} step${k.st.steps.length > 1 ? 's' : ''}; DME ${r(k.st.steps.reduce((a, s) => a + s.dme, 0), 0)} g in total.${k.st.steps.some(s => s.inoc > 3.5) ? ' <span class="bad">A step is above 3.5 B/g: no growth.</span>' : ''}</p>` : '';
+      $('#prep').innerHTML = starterPrep(b, k);
       $('#tl').innerHTML = k.tl.map(e => `<li><b>${esc(fmtDT(e.at))}</b>: ${esc(e.label)}</li>`).join('') || '<li class="soft">No starter steps.</li>';
     }
     const lg = $('#ylog');
@@ -826,6 +828,29 @@ V.yeast = {
     }
   }
 };
+// Starter preparation procedure, scaled to the planned steps.
+function starterPrep(b, k) {
+  const y = b.yeast, steps = k.st?.steps || [];
+  if (!y.starter.use || !steps.length) return '<li class="soft">No starter planned.</li>';
+  const air = { stir: 'on the stir plate', shake: 'with shaking whenever passing (every few hours)', none: 'without agitation' };
+  const src = y.form === 'liquid' ? `${r(+y.packs || 1, 0)} pack${(+y.packs || 1) > 1 ? 's' : ''} of ${esc(y.name || 'yeast')} (out of the refrigerator 2 to 3 h ahead to reach room temperature; swell the pack if it is a smack pack)` : `${r(+y.slurry.mL || 0, 0)} mL slurry (warmed to room temperature)`;
+  const water = () => esc(b.water?.source === 'di' ? '18 MΩ·cm DI' : 'RO');
+  const li = [];
+  steps.forEach((st, i) => {
+    const n = steps.length > 1 ? `Step ${i + 1}: ` : '';
+    const mL = st.L * 1000;
+    li.push(`${n}Weigh <b>${r(st.dme, 0)} g</b> light dry malt extract for <b>${r(st.L, 2)} L</b> at ${r(st.sg, 3)}. Mark ${r(st.L, 2)} L on the flask (or boil in a pot and transfer if the flask is not borosilicate).`);
+    li.push(`Dissolve the DME in about ${r(mL * 1.1, 0)} mL ${water()} water (≈10 % extra for boil-off). Optional: yeast nutrient at the label rate, and 1 to 2 drops of antifoam (e.g. Fermcap-S) to prevent boil-over.`);
+    li.push('Boil 10 to 15 min with a gentle boil, watching the first minutes for foam. Cover the mouth with aluminium foil for the last minutes of the boil.');
+    li.push(`Cool in a water bath to 18 to 22 °C with the foil in place. Top up to the ${r(st.L, 2)} L mark with boiled, cooled water. Check gravity if needed (target ${r(st.sg, 3)}).`);
+    li.push(`Sanitise the stir bar, pack or jar exterior, scissors and the foil edge. Aerate by swirling, then pitch ${i === 0 ? src : `the decanted slurry from step ${i}`}. Add the stir bar.`);
+    li.push(`Grow ${air[st.air] || ''} at 18 to 22 °C, foil loosely over the mouth (no airlock), for about ${Yeast.STEP_HOURS[st.air] || 48} h, until the krausen falls and the yeast settles.`);
+    if (i < steps.length - 1) li.push(`Refrigerate 12 to 24 h, decant the clear spent wort leaving the yeast cake, and continue with step ${i + 2}.`);
+  });
+  if (y.starter.crash) li.push('Cold crash: refrigerate about 24 h (24 to 48 h) so the yeast settles. On brew day, decant the spent starter wort, leaving 100 to 200 mL. Let the slurry warm toward wort temperature (1 to 2 h), swirl to suspend and pitch into the aerated wort.');
+  li.push(`${y.starter.crash ? 'Alternative, pitch' : 'Pitch'} at high krausen: pitch the whole active starter 12 to 18 h after the last step begins, without crashing. Spent starter wort goes into the beer, so this suits starters up to about 5 to 10 % of the batch volume (here ${r(steps[steps.length - 1].L / Math.max(+b.batchL, 0.1) * 100, 0)} %).`);
+  return li.map(x => `<li>${x}</li>`).join('');
+}
 function runSteps(b) { return Y.runStarter(0, b.yeast.starter.steps).steps; }
 
 // ----- Shopping list -----

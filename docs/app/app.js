@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.5.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -107,7 +107,7 @@ const S = { eq: structuredClone(DEF_EQ), malts: structuredClone(DEF_MALTS), sett
 let view = (location.hash || '').slice(1) || 'batches';
 // Installation and data safety (safety.js).
 const ENV = Safety.env(navigator.userAgent, { standalone: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, maxTouchPoints: navigator.maxTouchPoints });
-let installEvt = null, persisted = null, riskHidden = false;
+let installEvt = null, persisted = null, riskHidden = false, installedNow = false, installHelp = false;
 const APP_URL = location.origin + location.pathname.replace(/index\.html$/, '');
 const cur = () => S.batches[S.cur] || null;
 
@@ -351,6 +351,7 @@ function render() {
   for (const a of document.querySelectorAll('#nav a')) { a.classList.toggle('on', a.dataset.v === view); a.classList.toggle('dis', !b && BATCH_VIEWS.includes(a.dataset.v)); }
   document.body.dataset.view = view;
   $('#curb').innerHTML = b ? `<span>Current batch</span><b>${esc(b.name)}</b><span>${esc(b.status)} · ${esc(b.date)}</span>` : '<span>No batch selected</span>';
+  welcome();
   $('#view').innerHTML = riskBanner() + V[view].html();
   syncLabel(); const ib = $('#install'); if (ib) ib.hidden = ENV.standalone;
   V[view].after?.();
@@ -465,11 +466,17 @@ const ACT = {
   async copyShop(t, b) { try { await navigator.clipboard.writeText(shopText(b)); toast('Shopping list copied'); } catch (e) { toast('Copy failed. Use Print instead.'); } },
   printShop() { print(); },
   async install() {
-    if (!installEvt) { go('settings'); setTimeout(() => { const d = $('#installSteps'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }, 50); return; }
+    if (!installEvt) {
+      if (welcomeMode()) { installHelp = true; welcome(); return; }
+      go('settings'); setTimeout(() => { const d = $('#installSteps'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }, 50); return;
+    }
     installEvt.prompt(); const ch = await installEvt.userChoice.catch(() => null); installEvt = null;
-    if (ch?.outcome !== 'accepted') render();
+    if (ch?.outcome === 'accepted') installedNow = true;
+    render();
   },
   hideRisk() { riskHidden = true; render(); },
+  continueBrowser() { sess.set('browser'); render(); },
+  skipDrive() { sess.set('skipDrive'); render(); },
   async copyUrl() { try { await navigator.clipboard.writeText(APP_URL); toast('App address copied'); } catch (e) { toast(APP_URL); } },
   async connect() {
     try {
@@ -1261,6 +1268,44 @@ function dataCard() {
   </section>`;
 }
 
+// ----- Welcome (first visit) -----
+// In a browser tab: one install action for this browser. In the installed app with nothing on the
+// device: one Connect Google Drive action. "Continue in browser" / "Start without Drive" last for the session.
+const sess = { get: k => { try { return sessionStorage.getItem('brewlab:' + k); } catch (e) { return null; } }, set: k => { try { sessionStorage.setItem('brewlab:' + k, '1'); } catch (e) { } } };
+function welcomeMode() {
+  if (ENV.standalone) return !Store.getLocal('linked', false) && !Object.keys(S.batches || {}).length && Drive.clientId() && !sess.get('skipDrive') ? 'drive' : null;
+  if (sess.get('browser')) return null;
+  return installedNow ? 'installed' : 'install';
+}
+const SHARE_ICON = '<svg viewBox="0 0 24 24" class="ico" aria-label="Share"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function welcome() {
+  const el = $('#welcome'); if (!el) return;
+  const mode = welcomeMode();
+  document.body.classList.toggle('welcoming', !!mode);
+  if (!mode) { el.hidden = true; el.innerHTML = ''; return; }
+  const steps = Safety.installSteps(ENV), list = a => `<ol class="steps">${a.map(x => `<li>${x}</li>`).join('')}</ol>`;
+  let body = '';
+  if (mode === 'drive') body = `<p>Batches saved to Google Drive on other devices come back here; new batches are saved to Drive as well.</p>
+    <button class="pri big" data-act="connect">Connect Google Drive</button>
+    <button class="link" data-act="skipDrive">Start without Drive</button>`;
+  else if (mode === 'installed') body = `<p><b>Brew lab is installed.</b> It opens from its icon on the home screen, desktop or app list.</p>
+    <button class="link" data-act="continueBrowser">Continue in browser</button>`;
+  else {
+    const copy = `<button data-act="copyUrl">Copy app address</button>`;
+    if (ENV.install === 'prompt') body = `<p>Installs as an app with its own icon and window, and works offline.</p>
+      <button class="pri big" data-act="install">Install Brew lab</button>
+      ${installHelp ? `<div class="help"><p class="soft">The browser did not offer installation. If Brew lab is already installed, it opens from its icon. Otherwise:</p>${list(steps.map(esc))}</div>` : ''}`;
+    else if (ENV.install === 'ios') body = `<p>Installs as an app with its own icon, and works offline.</p>
+      ${list([`Tap the Share button ${SHARE_ICON} in the Safari toolbar.`, 'Choose <b>Add to Home Screen</b>, then <b>Add</b>.'])}`;
+    else body = `<p>${esc(steps[0])}</p>${steps[1] ? `<p>${esc(steps[1])}</p>` : ''}<p class="soft">Installation works in Chrome or Edge on Android, Windows and Mac, and in Safari on iPhone and iPad.</p>${copy}`;
+    body += `<button class="link" data-act="continueBrowser">Continue in browser</button>`;
+  }
+  el.innerHTML = `<div class="wcard" role="dialog" aria-modal="true" aria-labelledby="wtitle">
+    <svg viewBox="0 0 34 44" class="wpint" aria-hidden="true"><path d="M4 6h26l-3 34a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3z" fill="#b04b00"/><path d="M3 4c3-3 7-1 9-2s6-2 8 0 6-1 9 1 2 5 1 6H4C2 8 1 6 3 4z" fill="#f6e7d8"/></svg>
+    <h1 id="wtitle">Brew lab</h1>${body}</div>`;
+  el.hidden = false;
+}
+
 // ----- Settings -----
 V.settings = {
   html() {
@@ -1437,8 +1482,8 @@ V.method = {
 };
 
 // ---------- Install (PWA) and offline ----------
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
-addEventListener('appinstalled', () => { installEvt = null; ENV.standalone = true; toast('Brew lab installed'); render(); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (welcomeMode() === 'install') welcome(); });
+addEventListener('appinstalled', () => { installEvt = null; installedNow = true; render(); });
 $('#install').onclick = () => ACT.install();
 // Updates: a new worker installs in the background after any load. If it is ready within the first
 // seconds after opening (nothing typed, no timer running), it is applied at once, so a plain reload

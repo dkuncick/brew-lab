@@ -74,6 +74,15 @@ label.chk input{width:24px;height:24px;min-height:24px;margin:0;flex:none}
 @media print{.sheet{display:block}.sheet section.card{margin-bottom:10px}body{font-size:12pt}}
 .riskbar{background:var(--warnbg);color:var(--ink);border:1px solid var(--warn);border-radius:12px;padding:12px 16px;margin:0 0 18px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
 .riskbar b{color:var(--warn)}
+#welcome[hidden]{display:none}
+#welcome{position:fixed;inset:0;z-index:8;background:var(--malt);color:var(--onmalt);display:grid;place-items:center;padding:24px;overflow-y:auto}
+.wcard{max-width:440px;width:100%;display:flex;flex-direction:column;gap:14px;align-items:stretch;text-align:left}
+.wcard .wpint{width:56px;height:72px}.wcard h1{color:var(--onmalt)}.wcard p{margin:0;font-size:18px}.wcard .soft{color:var(--onmalt2)}
+.wcard ol.steps{font-size:18px;margin:0}.wcard .ico{width:22px;height:22px;vertical-align:-4px}
+.wcard button{background:transparent;color:var(--onmalt);border-color:var(--onmalt2)}
+.wcard button.pri.big{background:var(--onmalt);color:var(--malt);border:0;min-height:56px;font-size:19px}
+.wcard button.link{border:0;background:none;color:var(--onmalt2);text-decoration:underline;align-self:center;min-height:44px}
+body.welcoming .app{visibility:hidden}
 @media print{aside,.noprint,#toast{display:none!important}.app{display:block;background:none}main{padding:0;max-width:none}section.card{break-inside:avoid;background:none;border:1px solid #ccc}.shop li.got{display:none}}
 aside button{background:transparent;color:var(--onmalt);border:1px solid var(--onmalt2)}
 main{padding:clamp(20px,3vw,40px) max(3vw,16px) 80px;max-width:1240px;width:100%}
@@ -191,6 +200,7 @@ details{margin-top:12px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 </aside>
 <main id="view"><div class="loading">Loading…</div></main>
 </div>
+<div id="welcome" hidden></div>
 <div id="toast"></div>
 <noscript><p style="padding:20px">Brew lab needs JavaScript.</p></noscript>
 <script src="config.js"></script>

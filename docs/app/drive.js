@@ -45,7 +45,7 @@
           S.setLocal('linked', true);
           res(r.access_token);
         },
-        error_callback: e => rej(new Error(e?.type === 'popup_closed' ? 'Google sign-in window closed.' : (e?.message || 'Google sign-in failed.'))),
+        error_callback: e => rej(e?.type === 'popup_closed' ? Object.assign(new Error('Google sign-in cancelled.'), { cancelled: true }) : new Error(e?.type === 'popup_failed_to_open' ? 'The Google sign-in window was blocked; pop-ups for this site need to be allowed.' : (e?.message || 'Google sign-in failed.'))),
       });
       tc.requestAccessToken({ prompt: S.getLocal('linked', false) ? '' : 'consent' });
     });
@@ -192,7 +192,8 @@
         setStatus('ok', 'Synced with Drive');
         if (changed.length || notes.length) S.emit({ type: 'remote', changed, notes });
       } catch (e) {
-        if (e instanceof AuthError) setStatus('signin', 'Sign-in needed to sync');
+        if (e?.cancelled) { const l = S.getLocal('linked', false); setStatus(l ? 'signin' : 'off', l ? 'Sign-in needed to sync' : 'Not connected to Drive'); }
+        else if (e instanceof AuthError) setStatus('signin', 'Sign-in needed to sync');
         else if (!navigator.onLine || e instanceof TypeError) setStatus('offline', 'Offline: changes are kept on this device');
         else setStatus('error', e.message || 'Sync failed');
         if (interactive) throw e;

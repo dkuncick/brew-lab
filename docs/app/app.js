@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -165,19 +165,21 @@ function keepConflictCopy(key, data) {
   const n = structuredClone(data); n.id = uid(); n.name = `${data.name} (conflict copy ${localDate()})`;
   Store.put('batch:' + n.id, n);
 }
-function syncLabel(st) {
+// Sidebar status: one button that shows where the data is and does the next step.
+function syncLabel() {
   const el = $('#sync'); if (!el) return;
-  const last = Drive.status.last ? new Date(Drive.status.last) : null;
-  const pending = Store.dirtyCount();
-  let t = st.msg || 'Not connected to Drive';
-  if (st.state === 'ok' && last) t = `Synced with Drive ${last.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-  if (st.state !== 'ok' && st.state !== 'busy' && pending && st.state !== 'off') t += ` · ${pending} change${pending > 1 ? 's' : ''} waiting`;
-  el.innerHTML = `<button id="syncBtn" class="${st.state}" title="${esc(t)}" aria-label="${esc(t)}" ${st.state === 'busy' ? 'disabled' : ''}><span class="sdot"></span>${esc(t)}</button>`;
-  $('#syncBtn').onclick = () => Drive.clientId() && S.loaded ? runSync(true) : go('settings');
+  const st = Drive.status, lv = safetyLevel();
+  let t = lv.label;
+  if (lv.id === 'synced' && st.state === 'ok' && st.last) t += ' ' + new Date(st.last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const act = { connect: 'Connect Google Drive', signin: 'Sign in', retry: 'Retry' }[lv.next];
+  const tip = `${t}. ${lv.detail}${act ? ' ' + act + '.' : ''}${st.state === 'error' && st.msg ? ' (' + st.msg + ')' : ''}`;
+  el.innerHTML = `<button id="syncBtn" class="${lv.id}" title="${esc(tip)}" aria-label="${esc(tip)}" ${st.state === 'busy' ? 'disabled' : ''}><span class="sdot"></span><span class="lab">${esc(t)}${act ? `<b>${esc(act)}</b>` : ''}</span></button>`;
+  // Linked: sync now (signs in again if needed). Not linked: connect. No client ID: Settings.
+  $('#syncBtn').onclick = () => !Drive.clientId() || !S.loaded ? go('settings') : Store.getLocal('linked', false) ? runSync(true) : ACT.connect();
 }
 let deferRender = false;
 Store.on(e => {
-  if (e.type === 'status') { syncLabel(e.status); safetyUI(); }
+  if (e.type === 'status') syncLabel();
   if (e.type === 'remote') {
     readAll();
     for (const n of e.notes || []) toast(n);
@@ -208,7 +210,7 @@ function load() {
   const c = Store.getLocal('cur', null); if (c && S.batches[c]) S.cur = c;
   S.loaded = true;
   checkPersist(!ENV.risk && ENV.browser !== 'firefox');
-  syncLabel(Drive.status);
+  syncLabel();
   runSync(false);
 }
 
@@ -326,7 +328,7 @@ function render() {
   document.body.dataset.view = view;
   $('#curb').innerHTML = b ? `<span>Current batch</span><b>${esc(b.name)}</b><span>${esc(b.status)} · ${esc(b.date)}</span>` : '<span>No batch selected</span>';
   $('#view').innerHTML = riskBanner() + V[view].html();
-  safetyUI();
+  syncLabel(); const ib = $('#install'); if (ib) ib.hidden = ENV.standalone;
   V[view].after?.();
   refresh();
 }
@@ -439,14 +441,12 @@ const ACT = {
   async copyShop(t, b) { try { await navigator.clipboard.writeText(shopText(b)); toast('Shopping list copied'); } catch (e) { toast('Copy failed. Use Print instead.'); } },
   printShop() { print(); },
   async install() {
-    if (!installEvt) { go('settings'); setTimeout(() => $('#safetyCard')?.scrollIntoView({ block: 'start' }), 50); return; }
+    if (!installEvt) { go('settings'); setTimeout(() => { const d = $('#installSteps'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } }, 50); return; }
     installEvt.prompt(); const ch = await installEvt.userChoice.catch(() => null); installEvt = null;
     if (ch?.outcome !== 'accepted') render();
   },
-  showSafety() { go('settings'); setTimeout(() => $('#safetyCard')?.scrollIntoView({ block: 'start' }), 50); },
-  hideRisk() { riskHidden = true; render(); toast('Notice hidden. Data safety is shown in the sidebar and under Settings.'); },
+  hideRisk() { riskHidden = true; render(); },
   async copyUrl() { try { await navigator.clipboard.writeText(APP_URL); toast('App address copied'); } catch (e) { toast(APP_URL); } },
-  async askPersist() { await checkPersist(true); render(); toast(persisted ? 'Persistent storage granted' : 'Persistent storage not granted by the browser'); },
   async connect() { try { await Drive.sync({ interactive: true, hooks: { csv: notebookCSV, keepConflictCopy } }); if (Drive.status.state === 'ok') toast('Connected. Batches are in the Brew lab folder in Drive.'); } catch (e) { toast(e.message || 'Could not connect'); } render(); },
   syncNow() { runSync(true); },
   disconnect() { Drive.signOut(); syncLabel({ state: 'off', msg: 'Not connected to Drive' }); render(); toast('Disconnected. Data remains on this device and in Drive.'); },
@@ -1193,67 +1193,42 @@ V.shop = {
 
 // ----- Data safety and installation -----
 async function checkPersist(ask) {
-  try {
-    if (!navigator.storage?.persisted) return;
-    persisted = await navigator.storage.persisted();
-    if (!persisted && ask) persisted = await navigator.storage.persist();
-  } catch (e) { }
-  safetyUI();
+  // Chromium grants silently; Firefox would show a permission prompt, so it is not asked there.
+  try { if (navigator.storage?.persisted) { persisted = await navigator.storage.persisted(); if (!persisted && ask) persisted = await navigator.storage.persist(); } } catch (e) { }
 }
-const safetyLevel = () => Safety.level(ENV, { linked: !!Store.getLocal('linked', false), syncState: Drive.status.state, persisted });
-function safetyUI() {
-  const el = $('#safety'); if (!el) return;
-  const lv = safetyLevel();
-  el.className = 'safety ' + lv.id; el.title = lv.detail; el.setAttribute('aria-label', `${lv.label}. ${lv.detail}`);
-  el.innerHTML = `<span class="shield" aria-hidden="true"></span><span class="lab">${esc(lv.label)}</span>`;
-  const ib = $('#install'); if (ib) ib.hidden = ENV.standalone;
-}
+const safetyLevel = () => Safety.level(ENV, { linked: !!Store.getLocal('linked', false), syncState: Drive.status.state, hasClient: !!Drive.clientId() });
 function riskBanner() {
   if (!ENV.risk || riskHidden || Store.getLocal('linked', false) || view === 'settings') return '';
-  return `<div class="riskbar noprint" role="note"><div><b>Data in this browser may be erased.</b> ${ENV.browser === 'focus' ? 'Firefox Focus erases site data when it closes.' : 'Firefox can delete site data when it closes or when history is cleared, depending on its settings.'} Installation from ${ENV.mobile ? 'Chrome' : 'Chrome or Edge'}, or a Google Drive connection, keeps batches safe.</div>
-    <div class="row"><button class="pri" data-act="showSafety">How to keep data</button><button data-act="copyUrl">Copy app address</button><button class="ghost" data-act="hideRisk" aria-label="Dismiss notice">Dismiss</button></div></div>`;
+  return `<div class="riskbar noprint" role="note"><div><b>Data in this browser may be erased.</b> ${ENV.browser === 'focus' ? 'Firefox Focus erases site data when it closes.' : 'Firefox can delete site data when it closes, depending on its settings.'} A Google Drive connection keeps a copy of every batch.</div>
+    <div class="row">${Drive.clientId() ? '<button class="pri" data-act="connect">Connect Google Drive</button>' : ''}<button class="ghost" data-act="hideRisk" aria-label="Dismiss notice">Dismiss</button></div></div>`;
 }
-function safetyCard() {
-  const lv = safetyLevel(), steps = Safety.installSteps(ENV), id = Drive.clientId(), linked = Store.getLocal('linked', false);
-  return `<section class="card wide2" id="safetyCard"><h2>Data safety and installation</h2>
-    <p><span class="safety ${lv.id} inline"><span class="shield" aria-hidden="true"></span><b>${esc(lv.label)}</b></span> ${esc(lv.detail)}</p>
-    <div class="g2">
-      <div><h3>Install as an app</h3>
-        ${ENV.standalone ? '<p>Running as an installed app.</p>' : installEvt ? `<p>One click installs Brew lab with its own window and icon; data then stays with the installed app.</p><div class="row"><button class="pri" data-act="install">Install Brew lab</button></div>`
-        : `<ol class="steps">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>`}
-        <div class="row" style="margin-top:10px"><button data-act="copyUrl">Copy app address</button><span class="soft num">${esc(APP_URL)}</span></div>
-      </div>
-      <div><h3>Second copy in Google Drive</h3>
-        <p>${linked ? 'Connected. Every change is copied to the Brew lab folder in Drive; another browser or device restores everything after connecting.' : 'A Drive connection keeps a copy of every batch in the Brew lab folder, so nothing is lost if this browser erases its data.'}</p>
-        ${!linked && id ? '<div class="row"><button class="pri" data-act="connect">Connect Google Drive</button></div>' : ''}
-        <h3 style="margin-top:14px">Persistent storage</h3>
-        <p class="soft">${persisted === true ? 'Granted: the browser will not evict this data under storage pressure. Clearing browsing data still erases it.' : persisted === false ? 'Not granted: the browser may evict this data under storage pressure.' : 'Not reported by this browser.'}</p>
-        ${persisted === false ? '<div class="row"><button data-act="askPersist">Request persistent storage</button></div>' : ''}
-        ${ENV.browser === 'firefox' && !ENV.standalone ? `<p class="soft" style="margin-top:8px">Firefox: Settings → Privacy &amp; Security → Cookies and Site Data → Manage Exceptions → add ${esc(location.origin)} as Allow keeps this site's data when "Delete cookies and site data when Firefox is closed" is on.</p>` : ''}
-      </div>
-    </div></section>`;
+function dataCard() {
+  const lv = safetyLevel(), id = Drive.clientId(), linked = Store.getLocal('linked', false), st = Drive.status;
+  const fromCfg = !!window.BREWLAB_CONFIG?.googleClientId && !Store.getLocal('clientId', '');
+  const btn = { connect: 'Connect Google Drive', signin: 'Sign in to Google Drive', retry: 'Retry sync' }[lv.next];
+  return `<section class="card" id="safetyCard"><h2>Data and sync</h2>
+    <p class="status ${lv.id}"><span class="sdot" aria-hidden="true"></span><b>${esc(lv.label)}</b></p>
+    <p class="soft">${esc(lv.detail)}${linked && st.last ? ` Last sync ${esc(new Date(st.last).toLocaleString())}.` : ''}</p>
+    ${!id ? '<p>Drive sync requires a Google OAuth client ID (advanced settings below).</p>' : ''}
+    <div class="row">${btn ? `<button class="pri" data-act="connect">${btn}</button>` : linked ? '<button data-act="syncNow">Sync now</button>' : ''}${linked ? '<button class="ghost" data-act="disconnect">Disconnect</button>' : ''}</div>
+    <p class="soft" style="margin-top:10px">Drive copy: plain JSON and CSV files in the Brew lab folder; the app can see only files it created.</p>
+    ${ENV.standalone ? '' : `<details id="installSteps"><summary>Install steps for this browser</summary>
+      <ol class="steps">${Safety.installSteps(ENV).map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+      <div class="row" style="margin-top:8px"><button data-act="copyUrl">Copy app address</button><span class="soft num">${esc(APP_URL)}</span></div></details>`}
+    <details><summary>Advanced: Google OAuth client ID</summary>
+      <p class="soft">${fromCfg ? 'Set for all devices in config.js. A value entered here overrides it on this device.' : 'Stored on this device only.'}</p>
+      <label>Client ID<input id="clientId" type="text" spellcheck="false" autocomplete="off" value="${esc(Store.getLocal('clientId', ''))}" placeholder="${esc(fromCfg ? id : '1234…apps.googleusercontent.com')}"></label>
+      <div class="row" style="margin-top:10px"><button data-act="saveClientId">Save</button></div>
+    </details>
+  </section>`;
 }
 
 // ----- Settings -----
 V.settings = {
   html() {
-    const id = Drive.clientId(), linked = Store.getLocal('linked', false), fromCfg = !!window.BREWLAB_CONFIG?.googleClientId && !Store.getLocal('clientId', '');
-    const st = Drive.status, last = st.last ? new Date(st.last).toLocaleString() : 'never';
-    return `<div class="head"><div><h1>Settings</h1><p class="soft" style="margin:6px 0 0">Storage, sync, backup and installation.</p></div>${unitsBtn()}</div>
-    ${safetyCard()}
-    <div class="grid" style="margin-top:18px">
-      <section class="card"><h2>Google Drive</h2>
-        ${!id ? `<p>Sync between devices requires a Google OAuth client ID (public, not a secret).</p>`
-        : linked ? `<p><span class="tag">Connected</span> Files are in the <b>Brew lab</b> folder in Drive. Last sync: ${esc(last)}.</p>
-          <p class="soft">The app can see only the files it created (drive.file scope). The Google token expires after about one hour; the sync button then requests a new sign-in.</p>
-          <div class="row"><button class="pri" data-act="syncNow">Sync now</button><button class="ghost" data-act="disconnect">Disconnect</button></div>`
-        : `<p>Stores batches in Google Drive as plain JSON and CSV files, readable without the app.</p><div class="row"><button class="pri" data-act="connect">Connect Google Drive</button></div>`}
-        <details ${id ? '' : 'open'}><summary>Google client ID</summary>
-          <p class="soft">${fromCfg ? 'Set for all devices in config.js. A value entered here overrides it on this device.' : 'Stored on this device only.'}</p>
-          <label>Client ID<input id="clientId" type="text" spellcheck="false" autocomplete="off" value="${esc(Store.getLocal('clientId', ''))}" placeholder="${esc(fromCfg ? id : '1234…apps.googleusercontent.com')}"></label>
-          <div class="row" style="margin-top:10px"><button data-act="saveClientId">Save</button></div>
-        </details>
-      </section>
+    return `<div class="head"><div><h1>Settings</h1><p class="soft" style="margin:6px 0 0">Data, sync, backup and units.</p></div>${unitsBtn()}</div>
+    <div class="grid">
+      ${dataCard()}
       <section class="card"><h2>Backup</h2>
         <p>Full export (equipment, malt library, all batches and notebooks) as one JSON file, and restore from such a file.</p>
         <div class="row"><button data-act="exportAll">Export backup</button><button data-act="importAll">Restore from a backup</button><input type="file" id="importFile" accept="application/json,.json" hidden></div>
@@ -1424,7 +1399,7 @@ V.method = {
 };
 
 // ---------- Install (PWA) and offline ----------
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; safetyUI(); if (view === 'settings') render(); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 addEventListener('appinstalled', () => { installEvt = null; ENV.standalone = true; toast('Brew lab installed'); render(); });
 $('#install').onclick = () => ACT.install();
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

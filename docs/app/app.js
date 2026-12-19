@@ -462,6 +462,8 @@ const ACT = {
     try {
       await Drive.sync({ interactive: true, hooks: { csv: notebookCSV, keepConflictCopy } });
       if (Drive.status.state === 'ok') {
+        // Drive search can lag behind recent uploads: look again shortly after connecting.
+        setTimeout(() => runSync(false), 30000); setTimeout(() => runSync(false), 120000);
         const u = Store.getLocal('account', null), who = u?.emailAddress ? ` as ${u.emailAddress}` : '', n = Drive.status.pulled || 0, tot = Drive.status.remoteBatches || 0;
         toast(n ? `Connected${who}. ${n} batch${n > 1 ? 'es' : ''} restored from Google Drive.` : `Connected${who}. ${tot} batch${tot === 1 ? '' : 'es'} in Google Drive, all on this device.`);
       }

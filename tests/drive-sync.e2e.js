@@ -6,11 +6,12 @@ const { chromium } = require('playwright');
 // ---- in-memory Drive ----
 const files = {}; let seq = 1; let ver = 1;
 let TAG_SEARCH_OFF = false; // simulates Drive search not yet returning appProperties matches
+const LAGGING = new Set();   // file ids that tag search does not return yet (recent uploads)
 const now = () => new Date(Date.now() + seq).toISOString();
 function match(f, q) {
   let ok = true;
   const ap = q.match(/appProperties has \{ key='(\w+)' and value='(\w+)' \}/);
-  if (ap) ok = ok && !TAG_SEARCH_OFF && f.appProperties?.[ap[1]] === ap[2];
+  if (ap) ok = ok && !TAG_SEARCH_OFF && !LAGGING.has(f.id) && f.appProperties?.[ap[1]] === ap[2];
   const par = [...q.matchAll(/'(\w+)' in parents/g)].map(x => x[1]); if (par.length) ok = ok && (f.parents || []).some(p => par.includes(p));
   const nm = q.match(/name='([^']+)'/); if (nm) ok = ok && f.name === nm[1];
   const mt = q.match(/mimeType='([^']+)'/); if (mt) ok = ok && f.mimeType === mt[1];
@@ -87,6 +88,19 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   console.log('after delete A:', await names(A), 'B:', await names(B));
   console.log('Drive:', Object.values(files).map(f => `${f.name}${f.trashed ? ' (trashed)' : ''}`));
   const csv = Object.values(files).find(f => f.name.endsWith('.csv') && !f.trashed); console.log('csv:', csv?.content);
+  // Case seen in use: one existing Brew lab folder (found by its tag), a batch uploaded minutes earlier
+  // that tag search does not return yet, and a wiped device that loads the example and then connects.
+  await A.evaluate(() => location.hash = 'batches'); await A.click('text=New batch'); await A.waitForTimeout(300);
+  await A.fill('#f-b-name', 'Düsseldorf Alt No. 1'); await A.waitForTimeout(500); await A.click('#syncBtn'); await A.waitForTimeout(800);
+  const alt = Object.values(files).find(f => f.name.includes('Düsseldorf Alt No. 1') && f.name.endsWith('.json')); LAGGING.add(alt.id);
+  const W = await device('wiped Chrome');
+  await W.goto(BASE + '#batches'); await W.click('text=Load example Altbier'); await W.waitForTimeout(600);
+  await W.click('#syncBtn'); await W.waitForTimeout(1200);
+  const wn = await names(W); console.log('W batches after connect:', wn);
+  const roots0 = Object.values(files).filter(f => f.name === 'Brew lab' && !f.trashed).length;
+  if (!wn.includes('Düsseldorf Alt No. 1') || !wn.includes('Altbier (example)') || roots0 !== 1) { console.error('LAGGING-DOC RESTORE FAILED'); process.exitCode = 1; }
+  LAGGING.clear();
+
   // Fresh device (storage wiped), Drive search not returning tags, one batch file without its tag:
   // connecting restores every batch and does not create a second "Brew lab" folder.
   await A.evaluate(() => location.hash = 'batches'); await A.click('text=New batch'); await A.waitForTimeout(300);
@@ -100,6 +114,6 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   const cn = await names(C); console.log('C batches after restore:', cn, '| toast:', await C.textContent('#toast'));
   const roots = Object.values(files).filter(f => f.name === 'Brew lab' && !f.trashed).length;
   console.log('Brew lab folders:', roots);
-  if (!cn.includes('Dunkel No. 1') || cn.length !== 2 || roots !== 1) { console.error('RESTORE FAILED'); process.exitCode = 1; }
+  if (!cn.includes('Dunkel No. 1') || !cn.includes('Düsseldorf Alt No. 1') || roots !== 1) { console.error('RESTORE FAILED'); process.exitCode = 1; }
   await br.close();
 })();

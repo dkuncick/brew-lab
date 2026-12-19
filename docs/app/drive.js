@@ -47,13 +47,14 @@
         },
         error_callback: e => rej(e?.type === 'popup_closed' ? Object.assign(new Error('Google sign-in cancelled.'), { cancelled: true }) : new Error(e?.type === 'popup_failed_to_open' ? 'The Google sign-in window was blocked; pop-ups for this site need to be allowed.' : (e?.message || 'Google sign-in failed.'))),
       });
-      tc.requestAccessToken({ prompt: S.getLocal('linked', false) ? '' : 'consent' });
+      // Empty prompt: Google asks for consent only if this account has not granted access yet.
+      tc.requestAccessToken({ prompt: '' });
     });
   }
   function signOut() {
     const t = S.getLocal('token', null);
     if (t && g.google?.accounts?.oauth2) try { g.google.accounts.oauth2.revoke(t.access, () => { }); } catch (e) { }
-    S.setLocal('token', null); S.setLocal('linked', false); S.setLocal('rootId', null);
+    S.setLocal('token', null); S.setLocal('linked', false); S.setLocal('rootId', null); S.setLocal('account', null);
     S.unlinkAll();
   }
 
@@ -77,9 +78,18 @@
     } while (page);
     return out;
   }
+  // Finds the app's folder by its tag, or by name (a folder the app created whose tag is not
+  // returned by search yet), so a fresh device never starts a second "Brew lab" folder.
   async function ensureFolder(tag, name, parent) {
+    const oldest = fs => fs.sort((a, b) => a.createdTime.localeCompare(b.createdTime))[0].id;
     const found = await list(`appProperties has { key='brewlab' and value='${tag}' } and mimeType='${FOLDER}' and trashed=false`, 'id,createdTime');
-    if (found.length) return found.sort((a, b) => a.createdTime.localeCompare(b.createdTime))[0].id;
+    if (found.length) return oldest(found);
+    const byName = await list(`name='${name}' and mimeType='${FOLDER}' and trashed=false${parent ? ` and '${parent}' in parents` : ''}`, 'id,createdTime');
+    if (byName.length) {
+      const id = oldest(byName);
+      try { await call('PATCH', `${API}/files/${id}`, { body: JSON.stringify({ appProperties: { brewlab: tag } }), headers: { 'Content-Type': 'application/json' } }); } catch (e) { }
+      return id;
+    }
     const meta = { name, mimeType: FOLDER, appProperties: { brewlab: tag } };
     if (parent) meta.parents = [parent];
     return (await call('POST', `${API}/files?fields=id`, { body: JSON.stringify(meta), headers: { 'Content-Type': 'application/json' } })).id;
@@ -96,6 +106,7 @@
     }
     return call('POST', `${UP}/files?uploadType=multipart&${f}`, { body, headers });
   }
+  const account = () => call('GET', `${API}/about?fields=user(displayName,emailAddress)`).then(r => r.user).catch(() => null);
   const download = id => call('GET', `${API}/files/${id}?alt=media`, { raw: true }).then(t => JSON.parse(t));
   async function trash(id) { try { await call('PATCH', `${API}/files/${id}`, { body: JSON.stringify({ trashed: true }), headers: { 'Content-Type': 'application/json' } }); } catch (e) { if (e.status !== 404) throw e; } }
   async function isGone(id) { try { const f = await call('GET', `${API}/files/${id}?fields=trashed`); return !!f.trashed; } catch (e) { if (e.status === 404) return true; throw e; } }
@@ -133,11 +144,20 @@
         for (const id of tomb) await trash(id);
         S.clearTomb(tomb);
 
-        // 2. What Drive has
-        const files = await list(`appProperties has { key='brewlab' and value='doc' } and trashed=false`);
+        if (interactive) { const u = await account(); if (u) S.setLocal('account', u); }
+
+        // 2. What Drive has: tagged files, plus every JSON file in the two folders (search can lag
+        // behind new files, and a file without its tag is still recognised by name or content).
+        const tagged = await list(`appProperties has { key='brewlab' and value='doc' } and trashed=false`);
+        const inFolders = await list(`('${root}' in parents or '${bdir}' in parents) and mimeType='application/json' and trashed=false`);
+        const seen = new Set(), files = [];
+        for (const f of [...tagged, ...inFolders]) if (!seen.has(f.id)) { seen.add(f.id); files.push(f); }
         const remote = {};
         for (const f of files) {
-          const k = f.appProperties?.key; if (!k) continue;
+          let k = f.appProperties?.key;
+          if (!k && (f.parents || []).includes(root)) k = { 'equipment.json': 'equipment', 'malts.json': 'malts', 'settings.json': 'settings' }[f.name];
+          if (!k && (f.parents || []).includes(bdir)) { try { const d = await download(f.id); if (d?.id) { k = 'batch:' + d.id; f.data = d; } } catch (e) { } }
+          if (!k) continue;
           if (!remote[k] || f.modifiedTime > remote[k].modifiedTime) remote[k] = f;
         }
         const csvs = await list(`appProperties has { key='brewlab' and value='csv' } and trashed=false`, 'id,modifiedTime,appProperties');
@@ -156,7 +176,7 @@
             if (key.startsWith('batch:') && hooks.keepConflictCopy) { hooks.keepConflictCopy(key, S.get(key)); notes.push('Sync conflict: local edits kept as a copy of the batch'); }
             else notes.push(`Took the newer ${key} from Drive`);
           }
-          const data = await download(f.id);
+          const data = f.data || await download(f.id);
           S.putRemote(key, data, { fileId: f.id, version: f.version, rootId: root });
           const mm = S.meta(key); mm.updated = f.appProperties?.updated || mm.updated;
           changed.push(key);
@@ -189,6 +209,8 @@
         const live = new Set(S.keys());
         for (const [key, fs] of Object.entries(csvBy)) for (const [i, f] of fs.entries()) if (!live.has(key) || i > 0) await trash(f.id);
         status.last = new Date().toISOString(); S.setLocal('lastSync', status.last);
+        status.pulled = changed.filter(k => k.startsWith('batch:') && S.get(k)).length;
+        status.remoteBatches = Object.keys(remote).filter(k => k.startsWith('batch:')).length;
         setStatus('ok', 'Synced with Drive');
         if (changed.length || notes.length) S.emit({ type: 'remote', changed, notes });
       } catch (e) {

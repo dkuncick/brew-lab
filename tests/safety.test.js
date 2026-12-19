@@ -44,11 +44,19 @@ test('install steps name the right browser path', () => {
   for (const k of Object.keys(UA)) for (const line of S.installSteps(S.env(UA[k]))) assert.ok(!/\byou(r)?\b/i.test(line), `impersonal: ${line}`);
 });
 
-test('data-safety level', () => {
+test('data status and next step', () => {
   const ff = S.env(UA.winFirefox), ch = S.env(UA.winChrome);
-  assert.strictEqual(S.level(ff).id, 'risk');
-  assert.strictEqual(S.level(ch).id, 'device');
-  assert.strictEqual(S.level(ff, { linked: true, syncState: 'ok' }).id, 'synced');
-  assert.strictEqual(S.level(ch, { linked: true, syncState: 'signin' }).id, 'device');
-  assert.strictEqual(S.level(ff, { linked: true, syncState: 'signin' }).id, 'risk');
+  const L = (e, o) => { const l = S.level(e, o); return [l.id, l.next]; };
+  assert.deepStrictEqual(L(ff, {}), ['risk', 'connect']);
+  assert.deepStrictEqual(L(ch, {}), ['device', 'connect']);
+  assert.deepStrictEqual(L(ch, { hasClient: false }), ['device', null]);
+  assert.deepStrictEqual(L(ff, { linked: true, syncState: 'ok' }), ['synced', null]);
+  assert.deepStrictEqual(L(ch, { linked: true, syncState: 'signin' }), ['device', 'signin']);
+  assert.deepStrictEqual(L(ff, { linked: true, syncState: 'signin' }), ['risk', 'signin']);
+  assert.deepStrictEqual(L(ch, { linked: true, syncState: 'error' }), ['device', 'retry']);
+  assert.deepStrictEqual(L(ch, { linked: true, syncState: 'offline' }), ['device', null]);
+  for (const st of ['ok', 'busy', 'offline', 'error', 'signin', 'off']) for (const e of [ff, ch]) for (const linked of [true, false]) {
+    const l = S.level(e, { linked, syncState: st });
+    assert.ok(!/\byou(r)?\b/i.test(l.label + l.detail), 'impersonal'); assert.ok(!/closed/i.test(l.label));
+  }
 });

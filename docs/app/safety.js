@@ -46,13 +46,21 @@
     return ['Open the app address in Chrome or Edge, then use the install icon at the right end of the address bar.'];
   }
 
-  // Data-safety level for the sidebar indicator.
-  // s: { linked: Drive connected on this device, syncState: Drive status.state, lastSync: ISO, persisted: bool|null }
+  // Data status: one line for the sidebar and Settings, plus the single next step.
+  // s: { linked: Drive connected on this device, syncState: Drive status.state, hasClient: client ID available }
+  // next: 'connect' | 'signin' | 'retry' | null
   function level(e, s = {}) {
-    if (s.linked && s.syncState === 'ok') return { id: 'synced', label: 'Copy in Google Drive', detail: 'Batches are saved on this device and in Google Drive.' };
-    if (s.linked) return { id: e.risk ? 'risk' : 'device', label: s.syncState === 'signin' ? 'Drive sign-in needed' : 'Drive sync pending', detail: 'Changes since the last sync exist only on this device until Drive sync runs.' };
-    if (e.risk) return { id: 'risk', label: 'Data at risk', detail: e.browser === 'focus' ? 'Firefox Focus erases site data when it closes.' : 'Firefox can erase site data on close or when history is cleared, depending on its settings.' };
-    return { id: 'device', label: 'On this device only', detail: e.standalone ? 'Saved in the installed app on this device. Google Drive keeps a second copy.' : 'Saved in this browser only. Clearing browsing data erases it; Google Drive keeps a second copy.' };
+    const st = s.syncState;
+    if (s.linked) {
+      if (st === 'ok') return { id: 'synced', label: 'Saved to Google Drive', detail: 'Batches are kept on this device and in Google Drive.', next: null };
+      if (st === 'busy') return { id: 'synced', label: 'Syncing with Google Drive', detail: 'Copying changes to Google Drive.', next: null };
+      if (st === 'offline') return { id: 'device', label: 'Offline: saved on this device', detail: 'Changes are copied to Google Drive when the connection returns.', next: null };
+      if (st === 'error') return { id: e.risk ? 'risk' : 'device', label: 'Drive sync failed', detail: 'Changes since the last sync are only on this device.', next: 'retry' };
+      return { id: e.risk ? 'risk' : 'device', label: 'Drive sign-in needed', detail: 'Changes since the last sync are only on this device until sign-in.', next: 'signin' };
+    }
+    const next = s.hasClient === false ? null : 'connect';
+    if (e.risk) return { id: 'risk', label: 'Data at risk: not backed up', detail: e.browser === 'focus' ? 'Firefox Focus erases site data when it closes.' : 'Firefox can erase site data on close or when history is cleared, depending on its settings.', next };
+    return { id: 'device', label: 'Not backed up', detail: e.standalone ? 'Saved in the installed app on this device only.' : 'Saved in this browser only; clearing browsing data erases it.', next };
   }
 
   g.Safety = { env, installSteps, level };

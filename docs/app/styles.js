@@ -1,5 +1,5 @@
 // Brew lab — water guidance by style family. Pure data plus helpers.
-// Ranges are brewing heuristics, not derivations. They follow the flavour logic in Palmer & Kaminski,
+// Ranges are brewing heuristics, not derivations. They follow the flavor logic in Palmer & Kaminski,
 // Water: A Comprehensive Guide for Brewers (Brewers Publications, 2013) and J. Palmer's pale/amber/dark ×
 // hoppy/balanced/malty salt table (BYO Water Bootcamp), with mash pH ranges after K. Troester (braukaiser.com).
 // Units: ions mg/L, ratio SO₄²⁻:Cl⁻ by mass, pH at room temperature.
@@ -12,13 +12,13 @@
       { Ca: 'Low calcium is enough for enzymes and yeast and keeps the water soft.', Cl: 'Moderate chloride gives a rounded, bready pale malt.', SO4: 'Low sulfate keeps noble-hop bitterness fine instead of harsh.', ratio: 'Near or below 1 for a soft, malt-led finish.', pH: 'Lower mash pH gives a paler, crisper wort and clean hop character.' }),
     F('paleBal', 'Pale, balanced', 'Kölsch, blonde ale, German Pils',
       { Ca: [50, 100], Cl: [50, 100], SO4: [50, 110], ratio: [0.8, 1.5], pH: [5.2, 5.4] },
-      { Ca: 'Ca²⁺ 50 mg/L or more supports mash enzymes, clarity and yeast flocculation.', Cl: 'Chloride and sulfate in similar amounts give a neutral balance.', SO4: 'Enough sulfate to keep the finish dry.', ratio: 'About 1: neither malt nor hops dominates.', pH: 'Pale grists need the lower end for crisp flavour and good colour.' }),
+      { Ca: 'Ca²⁺ 50 mg/L or more supports mash enzymes, clarity and yeast flocculation.', Cl: 'Chloride and sulfate in similar amounts give a neutral balance.', SO4: 'Enough sulfate to keep the finish dry.', ratio: 'About 1: neither malt nor hops dominates.', pH: 'Pale grists need the lower end for crisp flavor and good color.' }),
     F('paleHoppy', 'Pale, hoppy', 'Pale ale, IPA, hoppy lager',
       { Ca: [50, 150], Cl: [40, 100], SO4: [150, 350], ratio: [2, 5], pH: [5.2, 5.4] },
       { Ca: 'Higher calcium accompanies the sulfate from gypsum and aids clarity.', Cl: 'Chloride kept moderate so the beer does not turn full and sweet.', SO4: 'Sulfate sharpens and lengthens hop bitterness and dries the finish.', ratio: 'Above 2 accentuates hops.', pH: 'Low mash pH gives a cleaner, less coarse bitterness.' }),
     F('amberMalty', 'Amber, malty', 'Märzen, Vienna lager, Scottish ale, bock',
       { Ca: [50, 100], Cl: [60, 120], SO4: [30, 80], ratio: [0.4, 0.9], pH: [5.3, 5.5] },
-      { Ca: 'Ca²⁺ 50 mg/L or more for enzymes and yeast.', Cl: 'Chloride rounds and fills out melanoidin and caramel malt flavour.', SO4: 'Low sulfate avoids a dry, sharp edge on a malt-led beer.', ratio: 'Below 1 favours malt.', pH: 'Mid-range pH for a rich, rounded amber wort.' }),
+      { Ca: 'Ca²⁺ 50 mg/L or more for enzymes and yeast.', Cl: 'Chloride rounds and fills out melanoidin and caramel malt flavor.', SO4: 'Low sulfate avoids a dry, sharp edge on a malt-led beer.', ratio: 'Below 1 favors malt.', pH: 'Mid-range pH for a rich, rounded amber wort.' }),
     F('amberBitter', 'Amber, bitter', 'Altbier, ESB, bitter, amber ale',
       { Ca: [60, 120], Cl: [40, 70], SO4: [80, 150], ratio: [1.5, 2.5], pH: [5.3, 5.5] },
       { Ca: 'Calcium at the upper end with gypsum supports a clean, dry fermentation.', Cl: 'Enough chloride to keep the malt from tasting thin.', SO4: 'Sulfate gives the firm, dry bitterness typical of the style.', ratio: '1.5 to 2.5: bitterness leads, malt stays present.', pH: 'Mid-range pH; crystal malts already lower it.' }),

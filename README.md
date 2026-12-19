@@ -10,9 +10,9 @@ A static, installable web app (PWA) served by GitHub Pages:
 - App: https://dkuncick.github.io/brew-lab/app/
 - Privacy policy: https://dkuncick.github.io/brew-lab/privacy.html
 
-Runs entirely in the browser, works offline once loaded, installs on Windows (Chrome or Edge: Install) and Android (Add to Home screen). No server. Data is kept on each device and synced through the user's Google Drive (`drive.file` scope) as plain JSON and CSV files in a **Brew lab** folder.
+Runs entirely in the browser, works offline once loaded, installs as an app on Windows and Mac (Chrome or Edge), Android (Chrome, Edge, Samsung Internet) and iPhone/iPad (Safari: Share, Add to Home Screen). The app address shows an install screen for the current browser on first visit. No server. Data is kept on each device and synced through the user's Google Drive (`drive.file` scope) as plain JSON and CSV files in a **Brew lab** folder.
 
-Features: equipment profile, batch record (grain, hops, yeast, other), water calculator (salt solve, mash pH proton balance, acid dose, brew-day trim), lab notebook (timestamped readings, predicted vs measured), yeast page (pitch rate, liquid pack viability, starter steps and timeline, dry yeast sachets and rehydration, slurry repitch, per-batch yeast log and strain history), per-batch shopping list, Drive sync, backup export and restore.
+Features: Plan (recipe, IBU, style water guidance, malt substitutes, brew sheet), Brew day (guided steps, timers, measurements), Fermentation, Review (predicted vs measured, calibration), equipment profile, batch record (grain, hops, yeast, other), water calculator (salt solve, mash pH proton balance, acid dose, brew-day trim), lab notebook (timestamped readings, predicted vs measured), yeast page (pitch rate, liquid pack viability, starter steps and timeline, dry yeast sachets and rehydration, slurry repitch, per-batch yeast log and strain history), per-batch shopping list, Drive sync, backup export and restore.
 
 ### Layout
 

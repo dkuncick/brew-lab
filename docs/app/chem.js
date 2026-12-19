@@ -56,7 +56,7 @@
     return Math.max(0, (alk - oh + h) / (-c.q));
   }
 
-  // ---- Malt defaults by type and colour (estimates; replace with measurements) ----
+  // ---- Malt defaults by type and color (estimates; replace with measurements) ----
   // kind: base | crystal | roast | acid | adjunct
   function estimateMalt(kind, L) {
     L = +L || 0;
@@ -143,7 +143,7 @@
     return { postCold, postHot, boilOff, preHot, preCold, absorbed, total, mash, sparge, mashFill };
   }
 
-  // ---- Gravity and colour ----
+  // ---- Gravity and color ----
   const KG_LB = 2.20462, L_GAL = 3.78541;
   function gravity(grains, effPct, v) {
     let pts = 0, mcu = 0;
@@ -159,7 +159,7 @@
     const srm = v.postCold > 0 ? 1.4922 * (mcu / (v.postCold / L_GAL)) ** 0.6859 : 0;
     return { og, pre, srm };
   }
-  // SRM to sRGB (approximation of the standard colour chart)
+  // SRM to sRGB (approximation of the standard color chart)
   function srmColor(srm) {
     const s = Math.max(1, Math.min(40, srm || 1));
     const stops = [[1, [255, 230, 153]], [2, [255, 216, 120]], [3, [255, 202, 90]], [4, [255, 191, 66]], [6, [251, 177, 35]], [8, [248, 166, 0]], [10, [229, 133, 0]], [13, [207, 105, 0]], [17, [176, 75, 0]], [20, [152, 56, 0]], [24, [120, 32, 0]], [29, [93, 19, 0]], [35, [74, 12, 0]], [40, [54, 8, 0]]];

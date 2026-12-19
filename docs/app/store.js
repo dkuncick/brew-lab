@@ -3,7 +3,7 @@
 // Google Drive (drive.js) is the shared copy; sync compares versions per document.
 //
 // Document keys: 'equipment', 'malts', 'settings', 'batch:<id>'.
-// Device-only values (current batch, Drive token, client ID override, Drive file ids)
+// Device-only values (current batch, Drive token, Drive file ids)
 // live under 'brewlab:local' and are never uploaded.
 (function (g) {
   'use strict';

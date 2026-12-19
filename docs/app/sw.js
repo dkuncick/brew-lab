@@ -1,8 +1,8 @@
 // Brew lab service worker: keeps the app shell available offline.
 // Bump VERSION whenever any file in FILES changes, so devices pick up the new version.
-const VERSION = 'brewlab-1.2.0';
+const VERSION = 'brewlab-1.3.0';
 const FILES = [
-  './', 'index.html', 'app.js', 'chem.js', 'yeast.js', 'styles.js', 'store.js', 'drive.js', 'config.js', 'manifest.webmanifest',
+  './', 'index.html', 'app.js', 'chem.js', 'yeast.js', 'styles.js', 'safety.js', 'store.js', 'drive.js', 'config.js', 'manifest.webmanifest',
   '../fonts/fonts.css', '../fonts/barlow-400.woff2', '../fonts/barlow-500.woff2', '../fonts/barlow-600.woff2',
   '../fonts/barlowcond-600.woff2', '../fonts/barlowcond-700.woff2',
   '../icons/icon.svg', '../icons/icon-192.png', '../icons/icon-512.png', '../icons/maskable-512.png',

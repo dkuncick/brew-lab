@@ -45,6 +45,7 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
     await ctx.route('https://www.googleapis.com/**', handle);
     await ctx.route('https://accounts.google.com/gsi/client', r => r.fulfill({ contentType: 'text/javascript', body: GIS }));
     await p.goto(BASE + '#settings'); await p.waitForTimeout(300);
+    await p.evaluate(() => { for (const d of document.querySelectorAll('details')) d.open = true; }); // collapsed once config.js holds a client ID
     await p.fill('#clientId', '123-abc.apps.googleusercontent.com'); await p.click('button:text-is("Save")');
     return p;
   }

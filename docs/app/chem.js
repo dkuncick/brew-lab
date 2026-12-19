@@ -209,5 +209,45 @@
     return { F, acidMmol: 0, sodaMmol: -F / (1 + carb(target).q), limeMmol: -F / (2 - 2 / 3.5) };
   }
 
-  g.Chem = { M, IONS, CHARGE, SALTS, saltById, ACIDS, acidById, pK, carb, acidFrac, totalCarbonate, estimateMalt, profile, residualAlk, solveSalts, volumes, gravity, srmColor, terms, predictPH, beta, doseFor, KG_LB, L_GAL };
+  // ---- Bitterness ----
+  // hops: [{alpha %, g, use, min}], volL: post-boil volume [L], sgBoil: boil gravity, boilMin: boil length.
+  // Tinseth: IBU = Σ U·α·m·1000/V, U = 1.65·0.000125^(G−1) · (1 − e^(−0.04 t)) / 4.15
+  // Rager:   IBU = Σ U·α·m·1000/(V·(1 + GA)), U = 0.1811 + 0.1386·tanh((t − 31.32)/18.27), GA = max(0, (G − 1.050)/0.2)
+  function hopTime(h, boilMin) { if (h.use === 'Dry hop' || h.use === 'Whirlpool') return 0; return h.use === 'First wort' ? boilMin : Math.min(+h.min || 0, boilMin); }
+  function ibu(hops, volL, sgBoil, boilMin) {
+    const rows = [];
+    let tin = 0, rag = 0;
+    for (const h of hops) {
+      const a = (+h.alpha || 0) / 100, m = +h.g || 0, t = hopTime(h, boilMin);
+      const uT = t > 0 ? 1.65 * Math.pow(0.000125, sgBoil - 1) * (1 - Math.exp(-0.04 * t)) / 4.15 : 0;
+      const uR = t > 0 ? Math.max(0, 0.1811 + 0.1386 * Math.tanh((t - 31.32) / 18.27)) : 0;
+      const ga = Math.max(0, (sgBoil - 1.050) / 0.2);
+      const iT = volL > 0 ? uT * a * m * 1000 / volL : 0, iR = volL > 0 ? uR * a * m * 1000 / (volL * (1 + ga)) : 0;
+      rows.push({ t, uT, uR, tinseth: iT, rager: iR }); tin += iT; rag += iR;
+    }
+    return { rows, tinseth: tin, rager: rag };
+  }
+
+  // ---- Strike water (Palmer) ----
+  // T_s = (0.2 / r)·(T_m − T_g) + T_m in °F with r in qt/lb; returned in °C. adjC: mash tun allowance [°C].
+  function strikeTemp(mashC, grainC, ratioLpkg, adjC = 0) {
+    const F = c => c * 9 / 5 + 32, r = ratioLpkg / (0.946353 / 0.453592); // L/kg → qt/lb
+    if (!(r > 0)) return NaN;
+    const tf = (0.2 / r) * (F(mashC) - F(grainC)) + F(mashC);
+    return (tf - 32) * 5 / 9 + (adjC || 0);
+  }
+
+  // ---- Back-calculation from brew-day measurements ----
+  // grains [{kg, ppg}], m: {og, postHotL, preHotL, fermL}, eq: {shrinkPct}, boilMin. Volumes in L.
+  function calibrate(grains, m, eq, boilMin) {
+    const s = (+eq.shrinkPct || 0) / 100, out = {};
+    const pts = grains.reduce((a, gr) => a + (+gr.kg || 0) * KG_LB * (+gr.ppg || 0), 0); // potential points·gal
+    const postCold = m.postHotL > 0 ? m.postHotL * (1 - s) : (m.fermL > 0 && eq.kettleLossL >= 0 ? m.fermL + +eq.kettleLossL : NaN);
+    if (m.og > 1 && postCold > 0 && pts > 0) out.effPct = (m.og - 1) * 1000 * (postCold / L_GAL) / pts * 100;
+    if (m.preHotL > 0 && m.postHotL > 0 && boilMin > 0) out.boilOffLph = (m.preHotL - m.postHotL) / (boilMin / 60);
+    if (m.postHotL > 0 && m.fermL > 0) out.kettleLossL = m.postHotL * (1 - s) - m.fermL;
+    return out;
+  }
+
+  g.Chem = { M, IONS, CHARGE, SALTS, saltById, ACIDS, acidById, pK, carb, acidFrac, totalCarbonate, estimateMalt, profile, residualAlk, solveSalts, volumes, gravity, srmColor, terms, predictPH, beta, doseFor, ibu, strikeTemp, calibrate, KG_LB, L_GAL };
 })(typeof window !== 'undefined' ? window : globalThis);

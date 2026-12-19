@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -19,17 +19,30 @@ const DEF_EQ = {
   kettle: 'Keggle with valve, sight glass and thermometer; propane burner', kettleL: 15.5 * GAL, kettleLossL: 0.75 * GAL,
   boilOffLph: 1.25 * GAL, effPct: 72, absorbLpkg: 0.12 * GAL * LB, thicknessLpkg: 1.5 / 4 * GAL * LB, shrinkPct: 4,
   chiller: 'Immersion chiller', fermenter: '6.5 gal glass carboy', fermenterL: 6.5 * GAL, fermControl: 'Temperature-controlled fridge', flaskL: 2, stirPlate: true,
-  batchL: 5 * GAL, boilMin: 60, packaging: 'Keg', waterSource: 'ro', roRate: '',
+  batchL: 5 * GAL, boilMin: 60, packaging: 'Keg', waterSource: 'ro', roRate: '', strikeAdjC: 0,
   custom: { Ca: '', Mg: '', Na: '', Cl: '', SO4: '', alk: '', pH: '' }, notes: ''
 };
 const malt = (name, kind, L, ppg, extra = {}) => ({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, kind, L, ppg, ...C.estimateMalt(kind, L), acidPct: kind === 'acid' ? 3 : 0, src: 'est', ...extra });
 const DEF_MALTS = [
   malt('Pilsner malt', 'base', 1.6, 37), malt('Pale ale malt', 'base', 3, 37), malt('Vienna malt', 'base', 3.5, 36),
   malt('Munich light (Type I)', 'base', 6, 37), malt('Munich dark (Type II)', 'base', 9, 37), malt('Melanoidin malt', 'base', 27, 33),
+  malt('Aromatic malt', 'base', 20, 36),
   malt('CaraMunich I', 'crystal', 34, 34), malt('CaraMunich II', 'crystal', 46, 34), malt('CaraMunich III', 'crystal', 57, 34),
   malt('Caramel 60', 'crystal', 60, 34), malt('Chocolate malt', 'roast', 350, 28), malt('Carafa Special II (dehusked)', 'roast', 425, 32),
   malt('Roasted barley', 'roast', 500, 25), malt('Acidulated malt (Sauermalz)', 'acid', 2, 33),
 ];
+// Also sold as / substitutes, by malt id (seeded into the library; editable).
+const MALT_SUBS = {
+  'pilsner-malt': 'Pilsen malt, Pils 2-row', 'pale-ale-malt': 'Maris Otter, Golden Promise, UK pale',
+  'vienna-malt': 'Vienna (Weyermann, Best, Briess)', 'munich-light-type-i-': 'Munich I, light Munich ~6 °L',
+  'munich-dark-type-ii-': 'Munich II, dark Munich ~10 °L', 'melanoidin-malt': 'Aromatic malt (Dingemans, Briess)',
+  'aromatic-malt': 'Melanoidin malt (Weyermann)', 'caramunich-i': 'Crystal / caramel 30–40 °L',
+  'caramunich-ii': 'Crystal / caramel 40–50 °L', 'caramunich-iii': 'Crystal / caramel 60 °L',
+  'caramel-60': 'CaraMunich III (~57 °L), crystal 60', 'chocolate-malt': 'Pale chocolate (lighter), Carafa I',
+  'carafa-special-ii-dehusked-': 'Dehusked black malt (Blackprinz, Midnight Wheat)', 'roasted-barley': 'Black barley (darker)',
+  'acidulated-malt-sauermalz-': 'Acid malt, Sauermalz',
+};
+for (const m of DEF_MALTS) m.subs = MALT_SUBS[m.id] || '';
 const PRESETS = [
   { id: 'dunkel', name: 'Dunkel / Schwarzbier', t: { Ca: 50, Mg: 5, Na: 10, Cl: 70, SO4: 40 } },
   { id: 'bock', name: 'Bock / Doppelbock', t: { Ca: 50, Mg: 5, Na: 10, Cl: 75, SO4: 30 } },
@@ -39,14 +52,18 @@ const PRESETS = [
   { id: 'soft', name: 'Soft lager', t: { Ca: 20, Mg: 3, Na: 5, Cl: 20, SO4: 20 } },
 ];
 const STAGES = [
-  ['water', 'Water (RO check)'], ['mash15', 'Mash, 10–15 min'], ['mashend', 'Mash, end'], ['sparge', 'Late runnings'],
-  ['preboil', 'Pre-boil'], ['knockout', 'Knockout'], ['ferm', 'Into fermenter'], ['fermcheck', 'Fermentation check'], ['final', 'Final'], ['other', 'Other'],
+  ['water', 'Water (RO check)'], ['strike', 'Strike water'], ['mashin', 'Mash-in'], ['mash15', 'Mash, 10–15 min'], ['mashend', 'Mash, end'], ['sparge', 'Late runnings'],
+  ['preboil', 'Pre-boil'], ['knockout', 'Knockout'], ['chill', 'Chilled wort'], ['ferm', 'Into fermenter'], ['fermcheck', 'Fermentation check'], ['final', 'Final'], ['other', 'Other'],
 ];
-const QTYS = [['pH', 'pH'], ['sg', 'Gravity (SG)'], ['temp', 'Temperature'], ['vol', 'Volume'], ['tds', 'TDS'], ['acid', 'Acid added'], ['note', 'Note only']];
+const QTYS = [['pH', 'pH'], ['sg', 'Gravity (SG)'], ['temp', 'Temperature'], ['vol', 'Volume'], ['tds', 'TDS'], ['acid', 'Acid added'], ['o2', 'Oxygenation time'], ['note', 'Note only']];
 const YFORMS = [['dry', 'Dry'], ['liquid', 'Liquid'], ['slurry', 'Harvested slurry']];
 const AIR = [['stir', 'Stir plate'], ['shake', 'Shaken regularly'], ['none', 'No agitation']];
 const HOPUSE = ['Boil', 'Whirlpool', 'First wort', 'Dry hop'];
 const STATUS = ['Planning', 'Brew day', 'Fermenting', 'Conditioning', 'On tap', 'Finished'];
+// Section opened by default for each status.
+const STATUS_VIEW = { 'Planning': 'recipe', 'Brew day': 'brewday', 'Fermenting': 'ferment', 'Conditioning': 'ferment', 'On tap': 'notebook', 'Finished': 'notebook' };
+const defaultView = b => STATUS_VIEW[b?.status] || 'recipe';
+const BATCH_VIEWS = ['recipe', 'water', 'yeast', 'shop', 'sheet', 'brewday', 'ferment', 'notebook'];
 const stageName = id => (STAGES.find(s => s[0] === id) || ['', id])[1];
 
 function newBatch(name = 'New batch') {
@@ -58,6 +75,8 @@ function newBatch(name = 'New batch') {
     shop: { have: {} },
     // Reserved for the fridge link (later phase): fermentation plan and readings archived from Home Assistant.
     ferm: { plan: [], readings: [], source: null },
+    mash: { tempC: 66.7, min: 60, grainC: 20, spargeC: 77 }, family: '',
+    pack: { date: '', method: 'Keg', volL: '', co2: '', notes: '' }, brewday: { step: 0, timers: {}, fired: {}, hopsIn: {} },
     log: [], notes: '', tasting: '', schema: 1
   };
 }
@@ -76,6 +95,10 @@ function upgradeBatch(b) {
   b.yeast = upgradeYeast(b.yeast);
   b.ferm ??= { plan: [], readings: [], source: null };
   b.log ??= []; b.grains ??= []; b.schema ??= 1;
+  b.mash = { tempC: 66.7, min: 60, grainC: 20, spargeC: 77, ...(b.mash || {}) };
+  b.family ??= '';
+  b.pack = { date: '', method: 'Keg', volL: '', co2: '', notes: '', ...(b.pack || {}) };
+  b.brewday = { step: 0, timers: {}, fired: {}, hopsIn: {}, ...(b.brewday || {}) };
   return b;
 }
 
@@ -91,6 +114,7 @@ const CONV = {
   rate: { us: ['gal/h', 1 / GAL, 2], si: ['L/h', 1, 1] },
   thick: { us: ['qt/lb', 4 / GAL / LB, 2], si: ['L/kg', 1, 2] },
   absorb: { us: ['gal/lb', 1 / GAL / LB, 3], si: ['L/kg', 1, 2] },
+  dtemp: { us: ['°F', 9 / 5, 1], si: ['°C', 1, 1] }, // temperature difference
   ml: { us: ['mL', 1, 1], si: ['mL', 1, 1] }, g: { us: ['g', 1, 1], si: ['g', 1, 1] },
 };
 const us = () => S.settings.units !== 'si';
@@ -168,6 +192,8 @@ function readAll() {
   const eq = Store.get('equipment'), ml = Store.get('malts'), st = Store.get('settings');
   S.eq = { ...structuredClone(DEF_EQ), ...(eq || {}) };
   S.malts = Array.isArray(ml?.list) ? ml.list : structuredClone(DEF_MALTS);
+  for (const m of S.malts) if (m.subs === undefined) m.subs = MALT_SUBS[m.id] || '';
+  if (Array.isArray(ml?.list) && !S.malts.some(m => m.id === 'aromatic-malt')) S.malts.splice(S.malts.findIndex(m => m.id === 'melanoidin-malt') + 1 || S.malts.length, 0, structuredClone(DEF_MALTS.find(m => m.id === 'aromatic-malt')));
   S.settings = { units: 'us', ha: { url: '', beerEntity: '', fridgeEntity: '', setpointEntity: '' }, ...(st || {}) };
   S.batches = {};
   for (const k of Store.keys()) if (k.startsWith('batch:')) { const b = Store.get(k); if (b) S.batches[b.id] = upgradeBatch(b); }
@@ -221,6 +247,10 @@ function calc(b) {
   const acid = C.acidById(w.acid);
   const tgt = +w.mashPH || 5.4;
   const out = { kg, v, grav, src, salts, mashS, spS, ionsT, ionsM, m, acid, tgt, ok: kg > 0 && v.mash > 0 };
+  out.ibu = C.ibu(b.hops || [], v.postCold, kg > 0 ? (grav.pre + grav.og) / 2 : 1.050, +b.boilMin || 0);
+  const mash = b.mash || { tempC: 66.7, grainC: 20 };
+  out.strikeC = C.strikeTemp(+mash.tempC, +mash.grainC, +eq.thicknessLpkg, +eq.strikeAdjC || 0);
+  out.familyId = b.family || Styles.guess(b.style); out.family = Styles.byId(out.familyId);
   if (out.ok) {
     out.dose = C.doseFor(m, tgt, acid.kind);
     out.recMl = out.dose.acidMmol / acid.mmolPerUnit;
@@ -287,8 +317,9 @@ function render() {
   if (!S.loaded) return;
   if (!V[view]) view = 'batches';
   const b = cur();
-  if (['recipe', 'water', 'yeast', 'notebook', 'shop'].includes(view) && !b) view = 'batches';
-  for (const a of document.querySelectorAll('#nav a')) { a.classList.toggle('on', a.dataset.v === view); a.classList.toggle('dis', !b && ['recipe', 'water', 'yeast', 'notebook', 'shop'].includes(a.dataset.v)); }
+  if (BATCH_VIEWS.includes(view) && !b) view = 'batches';
+  for (const a of document.querySelectorAll('#nav a')) { a.classList.toggle('on', a.dataset.v === view); a.classList.toggle('dis', !b && BATCH_VIEWS.includes(a.dataset.v)); }
+  document.body.dataset.view = view;
   $('#curb').innerHTML = b ? `<span>Current batch</span><b>${esc(b.name)}</b><span>${esc(b.status)} · ${esc(b.date)}</span>` : '<span>No batch selected</span>';
   $('#view').innerHTML = V[view].html();
   V[view].after?.();
@@ -316,7 +347,7 @@ const ACT = {
     b.extras = [{ gid: uid(), name: 'Whirlfloc', qty: 1, unit: 'tablet' }];
     S.batches[b.id] = b; selectBatch(b.id); save('batches/' + b.id); go('recipe');
   },
-  open(t) { selectBatch(t.dataset.id); go('recipe'); },
+  open(t) { selectBatch(t.dataset.id); go(defaultView(cur())); },
   dupBatch(t, b) { const n = structuredClone(b); n.id = uid(); n.name = b.name + ' (copy)'; n.log = []; n.tasting = ''; n.status = 'Planning'; n.date = localDate(); n.created = new Date().toISOString(); S.batches[n.id] = n; selectBatch(n.id); save('batches/' + n.id); render(); toast('Batch copied with an empty notebook'); },
   delBatch(t, b) {
     const copy = structuredClone(b); delete S.batches[b.id]; save('batches/' + b.id);
@@ -326,6 +357,13 @@ const ACT = {
   addGrain(t, b) { const m = S.malts[0]; b.grains.push({ ...structuredClone(m), maltId: m.id, gid: uid(), kg: 0 }); save('batches/' + b.id); render(); const ins = document.querySelectorAll('[data-k$=".kg"]'); ins[ins.length - 1]?.focus(); },
   delGrain(t, b) { const i = +t.dataset.i; const g = b.grains.splice(i, 1)[0]; save('batches/' + b.id); render(); toast(`Removed ${g.name}`, () => { b.grains.splice(i, 0, g); save('batches/' + b.id); render(); }); },
   units(t) { S.settings.units = t.dataset.u; save('app/settings'); render(); },
+  useStyle(t, b) {
+    const c = calc(b); if (!c.family) return;
+    const old = structuredClone(b.water.target), oldPH = b.water.mashPH, oldP = b.water.preset;
+    b.water.target = Styles.targets(c.family); b.water.preset = 'custom'; b.water.mashPH = +Styles.mid(c.family.r.pH).toFixed(2);
+    save('batches/' + b.id); render();
+    toast(`Targets set from ${c.family.name}`, () => { b.water.target = old; b.water.mashPH = oldPH; b.water.preset = oldP; save('batches/' + b.id); render(); });
+  },
   useRec(t, b) { b.water.acidPlan = null; save('batches/' + b.id); render(); },
   addSoda(t, b) { b.water.soda = Math.round(+t.dataset.g * 10) / 10; save('batches/' + b.id); render(); },
   addLog(t, b) {
@@ -351,6 +389,34 @@ const ACT = {
   addMalt() { S.malts.push({ id: uid(), name: 'New malt', kind: 'base', L: 3, ppg: 36, ...C.estimateMalt('base', 3), acidPct: 0, src: 'est' }); save('app/malts'); render(); const ins = document.querySelectorAll('[data-k^="malts."][data-k$=".name"]'); ins[ins.length - 1]?.select(); },
   delMalt(t) { const i = +t.dataset.i; const m = S.malts.splice(i, 1)[0]; save('app/malts'); render(); toast(`Removed ${m.name}`, () => { S.malts.splice(i, 0, m); save('app/malts'); render(); }); },
   estMalt(t) { const m = S.malts[+t.dataset.i]; Object.assign(m, C.estimateMalt(m.kind, m.L), { src: 'est' }); save('app/malts'); render(); },
+  bdGo(t, b) { b.brewday.step = +t.dataset.i; save('batches/' + b.id); render(); scrollTo(0, 0); },
+  bdFinish(t, b) { b.status = 'Fermenting'; save('batches/' + b.id); go('ferment'); toast('Brew day complete'); },
+  bdAcid(t, b) { const ml = +t.dataset.ml; upsertLog(b, bdId('strike', 'acid'), 'strike', 'acid', ml, C.acidById(b.water.acid).name); save('batches/' + b.id); render(); toast(`${r(ml, 1)} mL logged`); },
+  setStatus(t, b) { b.status = t.dataset.s; save('batches/' + b.id); render(); },
+  hopIn(t, b) { b.brewday.hopsIn[t.dataset.key] = t.checked; save('batches/' + b.id); },
+  pitchNow(t, b) { b.yeast.log.pitchAt = localDT(); save('batches/' + b.id); render(); },
+  tStart(t, b) {
+    const key = t.dataset.t, tm = b.brewday.timers[key];
+    if (tm && tm.pausedLeft != null) { tm.durMs = tm.pausedLeft; tm.startAt = Date.now(); tm.pausedLeft = null; }
+    else { b.brewday.timers[key] = { startAt: Date.now(), durMs: (+t.dataset.min || 0) * 60000, pausedLeft: null }; for (const f in b.brewday.fired) if (f.startsWith(key + ':') || (key === 'boil' && f.startsWith('hop:'))) delete b.brewday.fired[f]; }
+    beep(); try { window.Notification?.permission === 'default' && Notification.requestPermission(); } catch (e) { }
+    save('batches/' + b.id); render();
+  },
+  tPause(t, b) { const tm = b.brewday.timers[t.dataset.t]; if (tm) tm.pausedLeft = tLeft(tm); save('batches/' + b.id); render(); },
+  tReset(t, b) { const key = t.dataset.t; delete b.brewday.timers[key]; for (const f in b.brewday.fired) if (f.startsWith(key + ':') || (key === 'boil' && f.startsWith('hop:'))) delete b.brewday.fired[f]; save('batches/' + b.id); render(); },
+  fermAdd(t, b) {
+    const sg = parseFloat($('#fg-sg')?.value), tc = parseFloat($('#fg-t')?.value), n = $('#fg-n')?.value || '';
+    if (!isFinite(sg) && !isFinite(tc)) { $('#fg-sg')?.focus(); return; }
+    if (isFinite(sg)) b.log.push({ id: uid(), t: localDT(), stage: 'fermcheck', qty: 'sg', value: sg, sampleC: '', note: n });
+    if (isFinite(tc)) b.log.push({ id: uid(), t: localDT(), stage: 'fermcheck', qty: 'temp', value: fromD('temp', tc), sampleC: '', note: isFinite(sg) ? '' : n });
+    save('batches/' + b.id); render(); toast('Reading recorded');
+  },
+  fermFinal(t, b) { const sg = parseFloat($('#fg-sg')?.value); if (!isFinite(sg)) { $('#fg-sg')?.focus(); return; } b.log.push({ id: uid(), t: localDT(), stage: 'final', qty: 'sg', value: sg, sampleC: '', note: $('#fg-n')?.value || '' }); save('batches/' + b.id); render(); toast('Final gravity recorded'); },
+  applyCal(t, b) {
+    const k = t.dataset.k, v = +t.dataset.v; if (!isFinite(v)) return;
+    const old = S.eq[k]; S.eq[k] = v; save('app/equipment'); render();
+    toast('Equipment updated', () => { S.eq[k] = old; save('app/equipment'); render(); });
+  },
   suggestStarter(t, b) {
     const k = yeastCalc(b);
     if (!k.need) { toast('Original gravity needed (recipe or entered).'); return; }
@@ -421,6 +487,7 @@ V.recipe = {
       <input class="title" data-k="b.name" data-kind="text" id="f-b-name" value="${esc(b.name)}" aria-label="Batch name">
       <div class="fields" style="margin-top:10px">
         <label>Style${inp('b.style', 'text', { ph: 'e.g. Altbier' })}</label>
+        <label>Style family (water)<select id="f-b-family" data-k="b.family" data-kind="text"><option value="" ${!b.family ? 'selected' : ''}>From style name${Styles.guess(b.style) ? ': ' + esc(Styles.byId(Styles.guess(b.style)).name) : ''}</option>${Styles.FAMILIES.map(f => `<option value="${f.id}" ${f.id === b.family ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
         <label>Brew date<input type="date" id="f-b-date" data-k="b.date" data-kind="text" value="${esc(b.date)}"></label>
         <label>Status${sel('b.status', STATUS.map(s => [s, s]), b.status)}</label>
       </div></div></div>
@@ -435,27 +502,30 @@ V.recipe = {
         : `<p class="soft">No malts. Volumes, gravity and the water plan appear once a malt is added.</p>`}
       </section>
       <section class="card"><h2>Brew-day numbers</h2>
-        <div class="fields" style="margin-bottom:14px">${fld('Into fermenter', 'b.batchL', 'vol')}${fld('Boil time', 'b.boilMin', 'num', { u: 'min' })}</div>
+        <div class="fields" style="margin-bottom:14px">${fld('Into fermenter', 'b.batchL', 'vol')}${fld('Boil time', 'b.boilMin', 'num', { u: 'min' })}
+          ${fld('Mash temperature', 'b.mash.tempC', 'temp', { d: 0 })}${fld('Mash time', 'b.mash.min', 'num', { u: 'min', d: 0 })}${fld('Grain temperature', 'b.mash.grainC', 'temp', { d: 0 })}${fld('Sparge water', 'b.mash.spargeC', 'temp', { d: 0 })}</div>
         <div class="kpis" id="rkpi"></div><div id="rwarn"></div>
         <p class="soft" style="margin-top:10px">From the equipment profile: efficiency, boil-off, losses and grain absorption (Equipment page).</p>
       </section>
     </div>
     <section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Hops</h2><button data-act="addHop">Add hop</button></div>
-        ${b.hops.length ? `<div class="scroll"><table class="stack hops"><thead><tr><th>Hop</th><th class="n">α-acid</th><th class="n">Amount</th><th>Use</th><th class="n">Time</th><th></th></tr></thead><tbody>
+        ${b.hops.length ? `<div class="scroll"><table class="stack hops"><thead><tr><th>Hop</th><th class="n">α-acid</th><th class="n">Amount</th><th>Use</th><th class="n">Time</th><th class="n">IBU</th><th></th></tr></thead><tbody>
         ${b.hops.map((h, i) => `<tr><td>${inp(`b.hops.${i}.name`, 'text', { aria: 'Hop', ph: 'e.g. Spalt' })}</td>
           <td class="n"><span class="unit">${inp(`b.hops.${i}.alpha`, 'num', { d: 1, aria: 'Alpha acid' })}<span>%</span></span></td>
           <td class="n"><span class="unit">${inp(`b.hops.${i}.g`, 'num', { d: 0, aria: 'Grams' })}<span>g</span></span></td>
           <td>${sel(`b.hops.${i}.use`, HOPUSE.map(u => [u, u]), h.use, 'aria-label="Use"')}</td>
           <td class="n"><span class="unit">${inp(`b.hops.${i}.min`, 'num', { d: 0, aria: 'Minutes' })}<span>${h.use === 'Dry hop' ? 'days' : 'min'}</span></span></td>
+          <td class="n" id="ibu${i}"></td>
           <td><button class="x" data-act="delHop" data-i="${i}" aria-label="Remove hop">×</button></td></tr>`).join('')}</tbody></table></div>`
         : `<p class="soft">No hops.</p>`}
+      <p class="soft" id="ibuNote" style="margin-top:8px"></p>
     </section>
     <div class="g2" style="margin-top:18px">
       <section class="card"><h2>Yeast</h2><div class="fields">
         <label class="wide">Strain${inp('b.yeast.name', 'text', { ph: 'e.g. SafAle S-04' })}</label>
         <label>Form${sel('b.yeast.form', YFORMS, b.yeast.form)}</label>
         <label>Type${sel('b.yeast.kind', [['ale', 'Ale'], ['lager', 'Lager']], b.yeast.kind)}</label>
-      </div><p class="soft" style="margin-top:8px" id="ysum"></p><div class="row"><a class="btnlink" href="#yeast">Pitch rate, starter and yeast log</a></div>
+      </div><p class="soft" style="margin-top:8px" id="ysum"></p><div class="row"><a class="btnlink" href="#yeast">Pitch rate and starter</a></div>
       </section>
       <section class="card"><div class="row" style="justify-content:space-between"><h2>Other ingredients</h2><button data-act="addExtra">Add item</button></div>
         ${b.extras.length ? `<table><tbody>${b.extras.map((x, i) => `<tr><td>${inp(`b.extras.${i}.name`, 'text', { aria: 'Item', ph: 'e.g. Whirlfloc' })}</td><td class="n" style="width:110px">${inp(`b.extras.${i}.qty`, 'num', { d: 1, aria: 'Quantity' })}</td><td style="width:90px">${inp(`b.extras.${i}.unit`, 'text', { aria: 'Unit', ph: 'unit' })}</td><td style="width:44px"><button class="x" data-act="delExtra" data-i="${i}" aria-label="Remove item">×</button></td></tr>`).join('')}</tbody></table>` : `<p class="soft">Finings, nutrients, spices, etc.</p>`}
@@ -470,7 +540,11 @@ V.recipe = {
     b.grains.forEach((g, i) => { const el = $('#pct' + i); if (el) el.textContent = c.kg ? r(100 * (+g.kg || 0) / c.kg, 0) + '%' : ''; });
     const k = (lab, v) => `<div class="kpi"><b class="num">${v}</b><span>${lab}</span></div>`;
     $('#rkpi').innerHTML = k('Grain', fmtU('mass', c.kg)) + k('Original gravity', c.kg ? r(c.grav.og, 3) : '–') + k('Pre-boil gravity', c.kg ? r(c.grav.pre, 3) : '–') + k('Colour', c.kg ? r(c.grav.srm, 0) + ' SRM' : '–')
-      + k('Total water', fmtU('vol', c.v.total)) + k('Mash water', fmtU('vol', c.v.mash)) + k('Sparge water', fmtU('vol', c.v.sparge)) + k('Pre-boil (hot)', fmtU('vol', c.v.preHot));
+      + k('Bitterness', b.hops.length ? r(c.ibu.tinseth, 0) + ' IBU' : '–')
+      + k('Total water', fmtU('vol', c.v.total)) + k('Mash water', fmtU('vol', c.v.mash)) + k('Sparge water', fmtU('vol', c.v.sparge)) + k('Pre-boil (hot)', fmtU('vol', c.v.preHot))
+      + k('Strike water', c.kg ? fmtU('temp', c.strikeC, 0) : '–');
+    b.hops.forEach((h, i) => { const el = $('#ibu' + i); if (el) el.textContent = c.ibu.rows[i]?.tinseth ? r(c.ibu.rows[i].tinseth, 1) : '–'; });
+    const ib = $('#ibuNote'); if (ib && b.hops.length) ib.textContent = `Tinseth ${r(c.ibu.tinseth, 0)} IBU (Rager ${r(c.ibu.rager, 0)} IBU, the formula used by BCS). Whirlpool and dry hops count as 0. BU:GU ${c.kg ? r(c.ibu.tinseth / ((c.grav.og - 1) * 1000), 2) : '–'}.`;
     $('#rwarn').innerHTML = c.warn.map(w => `<div class="warn">${esc(w)}</div>`).join('');
     const ys = $('#ysum'); if (ys) ys.textContent = yeastSummary(b);
   }
@@ -513,10 +587,7 @@ V.water = {
         <label>Planned dose<span class="unit">${inp('b.water.acidPlan', 'num', { d: 1, ph: 'recommended' })}<span>mL</span></span></label></div>
         <div id="acidOut" style="margin-top:12px"></div>
       </section>
-      <section class="card"><h2>Brew-day trim</h2><p class="soft">Cooled mash sample, 10 to 15 min after mash-in.</p>
-        <label style="max-width:220px">Measured pHₘ${inp('b.water.trimPH', 'num', { step: '0.01', d: 2 })}</label>
-        <div id="trimOut" style="margin-top:12px"></div>
-      </section>
+      <section class="card"><h2>Style guidance</h2><div id="styleOut"></div></section>
     </div>
     <details class="card" style="margin-top:18px;background:var(--panel);border-radius:14px;padding:6px 18px 14px"><summary>Show the working</summary><div id="work"></div></details>`;
   },
@@ -528,7 +599,8 @@ V.water = {
     } else {
       const lo = 5.0, hi = 6.0, pos = x => Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100));
       const meas = latest(b, 'mash15', 'pH');
-      let h = `<div class="bar"></div>` + [5.0, 5.2, 5.4, 5.6, 5.8, 6.0].map(x => `<span class="tk" style="left:${pos(x)}%">${x.toFixed(1)}</span>`).join('');
+      const fr = c.family?.r.pH;
+      let h = `<div class="bar"></div>` + (fr ? `<div class="phband" style="left:${pos(fr[0])}%;width:${pos(fr[1]) - pos(fr[0])}%" title="Style range"></div>` : '') + [5.0, 5.2, 5.4, 5.6, 5.8, 6.0].map(x => `<span class="tk" style="left:${pos(x)}%">${x.toFixed(1)}</span>`).join('');
       h += `<span class="mk up" style="left:${pos(c.tgt)}%">Target ${r(c.tgt, 2)}<i style="background:var(--hop)"></i></span>`;
       if (Math.abs(c.pH0 - c.pHp) > 0.005) { const close = Math.abs(c.pH0 - c.tgt) < 0.28; h += `<span class="mk up" style="left:${pos(c.pH0)}%;opacity:.6${close ? ';top:-14px' : ''}">No acid ${r(c.pH0, 2)}<i${close ? ' style="height:46px"' : ''}></i></span>`; }
       g.innerHTML = h;
@@ -537,36 +609,27 @@ V.water = {
     }
     // ions
     const t = w.target;
-    $('#ions').innerHTML = [...C.IONS, 'HCO3'].map(k => { const v = c.ionsT[k] || 0, tg = +t[k]; const mx = Math.max(v, tg || 0, 1) * 1.25; return `<div class="ionrow"><b>${IONLAB[k]}</b><div class="track"><div class="fill" style="width:${v / mx * 100}%"></div>${tg ? `<div class="tgt" style="left:${tg / mx * 100}%"></div>` : ''}</div><span class="num">${r(v, 0)} ${tg ? `<span class="soft">/ ${r(tg, 0)}</span>` : ''} mg/L</span></div>`; }).join('');
-    $('#ratio').textContent = `SO₄²⁻ : Cl⁻ = ${c.ionsT.Cl > 0 ? r(c.ionsT.SO4 / c.ionsT.Cl, 2) : '–'} (mass ratio). In the mash: Ca²⁺ ${r(c.ionsM.Ca, 0)} mg/L.`;
+    const fam = c.family, band = k => fam ? (fam.r[k] || Styles.CAPS[k]) : null;
+    $('#ions').innerHTML = [...C.IONS, 'HCO3'].map(k => { const v = c.ionsT[k] || 0, tg = +t[k], bd = band(k); const mx = Math.max(v, tg || 0, bd ? bd[1] : 0, 1) * 1.15; const inB = bd && v >= bd[0] - 0.5 && v <= bd[1] + 0.5; return `<div class="ionrow"><b>${IONLAB[k]}</b><div class="track">${bd ? `<div class="band" style="left:${bd[0] / mx * 100}%;width:${(bd[1] - bd[0]) / mx * 100}%" title="Style range ${bd[0]}–${bd[1]} mg/L"></div>` : ''}<div class="fill ${bd ? (inB ? 'in' : 'out') : ''}" style="width:${v / mx * 100}%"></div>${tg ? `<div class="tgt" style="left:${tg / mx * 100}%"></div>` : ''}</div><span class="num">${r(v, 0)} ${tg ? `<span class="soft">/ ${r(tg, 0)}</span>` : ''} mg/L</span></div>`; }).join('');
+    $('#ratio').textContent = `SO₄²⁻ : Cl⁻ = ${c.ionsT.Cl > 0 ? r(c.ionsT.SO4 / c.ionsT.Cl, 2) : '–'} (mass ratio${fam ? `; style range ${fam.r.ratio[0]}–${fam.r.ratio[1]}` : ''}). In the mash: Ca²⁺ ${r(c.ionsM.Ca, 0)} mg/L.${fam ? ' Shaded: style range.' : ''}`;
     // salts table
     const rows = C.SALTS.filter(s => c.salts[s.id] > 0);
     $('#salts').innerHTML = rows.length ? `<thead><tr><th>Salt</th><th class="n">Total</th><th class="n">Mash</th><th class="n">Sparge</th></tr></thead><tbody>${rows.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="n"><b>${r(c.salts[s.id], 1)} g</b></td><td class="n">${r(c.mashS[s.id], 1)} g</td><td class="n">${r(c.spS[s.id], 1)} g</td></tr>`).join('')}</tbody>
       <tfoot><tr><td class="soft">Water</td><td class="n soft">${fmtU('vol', c.v.total)}</td><td class="n soft">${fmtU('vol', c.v.mash)}</td><td class="n soft">${fmtU('vol', c.v.sparge)}</td></tr></tfoot>` : `<tbody><tr><td class="soft">No salts needed for these targets.</td></tr></tbody>`;
     // acid
-    if (!c.ok) { $('#acidOut').innerHTML = ''; $('#trimOut').innerHTML = ''; $('#work').innerHTML = ''; return; }
+    V.water.style(b, c);
+    if (!c.ok) { $('#acidOut').innerHTML = ''; $('#work').innerHTML = ''; return; }
     const ao = $('#acidOut');
     if (c.dose.acidMmol > 0) {
       const now = Math.round(c.planMl * 0.75 * 10) / 10;
       ao.innerHTML = `<div class="call"><span class="soft">Recommended to reach ${r(c.tgt, 2)}</span><div class="big num">${r(c.recMl, 1)} mL</div><span class="soft">${r(c.dose.acidMmol, 1)} mmol ${esc(c.acid.name)}</span></div>
       ${w.acidPlan != null && w.acidPlan !== '' ? `<p style="margin-top:10px">Planned: ${r(c.planMl, 1)} mL. <button class="ghost" data-act="useRec">Use recommended dose</button></p>` : ''}
-      <p style="margin-top:10px"><b>Brew day:</b> add <b>${r(now, 1)} mL</b> to the strike water (75%) and hold back <b>${r(c.planMl - now, 1)} mL</b> for the trim. Undershooting the dose is easier to correct than overshooting.</p>
-      <div class="row"><button data-act="recordAcid" data-ml="${now}" data-stage="mash15">Log ${r(now, 1)} mL added</button></div>
-      <p class="soft" style="margin-top:8px">RO sparge water requires no acid.</p>`;
+      <p style="margin-top:10px">Plan: <b>${r(now, 1)} mL</b> in the strike water (75 %), <b>${r(c.planMl - now, 1)} mL</b> held back for the trim at 10 to 15 min. Undershooting the dose is easier to correct than overshooting. The trim and the acid log are in the Brew day section.</p>
+      <p class="soft" style="margin-top:8px">${b.water.source === 'custom' ? 'Sparge water with alkalinity may need acid to pH ≤ 6.' : `${b.water.source === 'di' ? 'DI' : 'RO'} sparge water requires no acid.`}</p>`;
     } else {
       const sodaG = c.dose.sodaMmol * 84.007 / 1000, limeG = c.dose.limeMmol * 74.093 / 1000;
       ao.innerHTML = `<div class="call"><span class="soft">No acid required. Predicted pHₘ ${r(c.pH0, 2)} is below target.</span><div class="big num">${r(sodaG, 1)} g</div><span class="soft">baking soda in the mash, or ${r(limeG, 1)} g slaked lime</span></div>
         <div class="row" style="margin-top:10px"><button data-act="addSoda" data-g="${sodaG}">Add ${r(sodaG, 1)} g baking soda to the plan</button></div>`;
-    }
-    // trim
-    const meas = +w.trimPH, to = $('#trimOut');
-    if (!(meas > 3 && meas < 8)) to.innerHTML = `<p class="soft">Enter the measured pH. The trim uses the mash buffer capacity β = ${r(c.beta, 0)} mEq/pH.</p>`;
-    else {
-      const d = meas - c.tgt;
-      if (Math.abs(d) < 0.02) to.innerHTML = `<div class="call"><div class="big">On target</div><span class="soft">No addition needed.</span></div>`;
-      else if (d > 0) { const n = c.beta * d / c.fa, ml = n / c.acid.mmolPerUnit; to.innerHTML = `<div class="call"><span class="soft">Add</span><div class="big num">${r(ml, 1)} mL</div><span class="soft">${esc(c.acid.name)} (${r(n, 1)} mmol). Stir, wait 5 min, re-measure.</span></div>`; }
-      else { const n = c.beta * -d / (1 + C.carb(c.tgt).q), gr = n * 84.007 / 1000; to.innerHTML = `<div class="call"><span class="soft">Reading is ${r(-d, 2)} below target. Optional correction:</span><div class="big num">${r(gr, 1)} g</div><span class="soft">baking soda. Stir, wait 5 min, re-measure.</span></div>`; }
-      to.innerHTML += `<div class="row" style="margin-top:10px"><button data-act="recordTrim">Save reading to notebook</button>${d > 0.02 ? `<button data-act="recordAcid" data-ml="${r(c.beta * d / c.fa / c.acid.mmolPerUnit, 1)}" data-stage="mash15">Log trim addition</button>` : ''}</div>`;
     }
     // working
     const T = c.terms;
@@ -589,12 +652,28 @@ V.water = {
   }
 };
 
+V.water.style = (b, c) => {
+  const el = $('#styleOut'); if (!el) return;
+  const f = c.family;
+  if (!f) { el.innerHTML = `<p class="soft">No style family. Choose one on the Recipe page (Style family) to see ion and pH ranges.</p>`; return; }
+  const ratio = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
+  const row = (lab, rg, v, why, d = 0) => { const ok = isFinite(v) ? v >= rg[0] - 1e-9 && v <= rg[1] + 1e-9 : null; return `<tr><td>${lab}</td><td class="num">${rg[0]}–${rg[1]}</td><td class="num ${ok == null ? '' : ok ? 'good' : 'bad'}">${isFinite(v) ? r(v, d) : '–'}</td><td class="soft">${esc(why)}</td></tr>`; };
+  el.innerHTML = `<p><b>${esc(f.name)}</b> <span class="soft">(${esc(f.examples)})</span></p>
+    <div class="scroll"><table class="pm style"><thead><tr><th>Quantity</th><th>Range</th><th>Plan</th><th>Reason</th></tr></thead><tbody>
+    ${row('Ca²⁺ [mg/L]', f.r.Ca, c.ionsT.Ca, f.why.Ca)}${row('Cl⁻ [mg/L]', f.r.Cl, c.ionsT.Cl, f.why.Cl)}${row('SO₄²⁻ [mg/L]', f.r.SO4, c.ionsT.SO4, f.why.SO4)}
+    ${row('SO₄²⁻ : Cl⁻', f.r.ratio, ratio, f.why.ratio, 2)}${row('Mash pH', f.r.pH, c.ok ? c.pHp : NaN, f.why.pH, 2)}
+    ${row('Mg²⁺ [mg/L]', Styles.CAPS.Mg, c.ionsT.Mg, Styles.CAPS_WHY.Mg)}${row('Na⁺ [mg/L]', Styles.CAPS.Na, c.ionsT.Na, Styles.CAPS_WHY.Na)}
+    </tbody></table></div>
+    <div class="row" style="margin-top:10px"><button data-act="useStyle">Use style mid-range as targets</button></div>
+    <p class="soft" style="margin-top:8px">Heuristic ranges; rules and sources on the Method page.</p>`;
+};
+
 // ----- Notebook -----
 V.notebook = {
   html() {
     const b = cur();
     const sorted = [...b.log].sort((a, c) => (a.t || '').localeCompare(c.t || ''));
-    return `<div class="head"><div><h1>Notebook: ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Readings compared with predicted values.</p></div></div>
+    return `<div class="head"><div><h1>Review: ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Predicted against measured values, equipment calibration from the measurements, full log and tasting notes.</p></div></div>
     <div class="g2">
       <section class="card"><h2>Record a measurement</h2>
         <div class="fields">
@@ -609,6 +688,7 @@ V.notebook = {
       </section>
       <section class="card"><h2>Predicted vs measured</h2><div class="scroll"><table class="pm" id="pvm"></table></div></section>
     </div>
+    <section class="card" style="margin-top:18px"><h2>Equipment calibration</h2><p class="soft">Back-calculated from this batch's measured volumes and original gravity. Each value replaces the Equipment setting only when applied.</p><div id="calOut"></div></section>
     <section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Log</h2>${sorted.length ? '<button data-act="exportCSV">Download CSV</button>' : ''}</div>
       ${sorted.length ? `<div class="scroll"><table class="stack" id="log"><thead><tr><th>Time</th><th>Stage</th><th>What</th><th class="n">Value</th><th class="n">Sample</th><th>Note</th><th></th></tr></thead><tbody>
       ${sorted.map(e => `<tr><td class="num">${esc((e.t || '').replace('T', ' '))}</td><td>${esc(stageName(e.stage))}</td><td>${esc((QTYS.find(q => q[0] === e.qty) || ['', e.qty])[1])}</td><td class="n">${esc(fmtLog(e))}</td><td class="n">${e.sampleC !== '' && e.sampleC != null ? esc(fmtU('temp', e.sampleC, 0)) : ''}</td><td>${esc(e.note)}</td><td><button class="x" data-act="delLog" data-id="${esc(e.id)}" aria-label="Delete entry">×</button></td></tr>`).join('')}
@@ -641,6 +721,18 @@ V.notebook = {
       <tr><td>Acid used (logged)</td><td>${c.ok && c.dose.acidMmol > 0 ? r(c.recMl, 1) + ' mL' : '–'}</td><td>${acidUsed ? r(acidUsed, 1) + ' mL' : '–'}</td><td></td></tr>
       ${og && fgm ? `<tr><td>ABV, apparent attenuation</td><td></td><td>${r((og - fgm) * 131.25, 1)}%, ${r((og - fgm) / (og - 1) * 100, 0)}%</td><td></td></tr>` : ''}
       </tbody>`;
+    const co = $('#calOut'); if (!co) return;
+    const meas = { og: +og || 0, postHotL: +L('knockout', 'vol')?.value || 0, preHotL: +L('preboil', 'vol')?.value || 0, fermL: +L('ferm', 'vol')?.value || 0 };
+    const cal = C.calibrate(b.grains, meas, S.eq, +b.boilMin || 0);
+    const rows = [
+      ['effPct', 'Brewhouse efficiency', x => r(x, 1) + ' %', 'Original gravity and post-boil volume (or volume into fermenter)', 1],
+      ['boilOffLph', 'Boil-off rate', x => fmtU('rate', x), 'Pre-boil and post-boil volumes, hot', null],
+      ['kettleLossL', 'Kettle loss', x => fmtU('vol', x), 'Post-boil volume and volume into fermenter', null],
+    ];
+    co.innerHTML = `<div class="scroll"><table class="pm"><thead><tr><th>Setting</th><th class="n">Current</th><th class="n">From this batch</th><th>Needs</th><th></th></tr></thead><tbody>
+      ${rows.map(([k, lab, f, need]) => { const v = cal[k], ok = v != null && isFinite(v) && v >= 0;
+        return `<tr><td>${lab}</td><td class="n">${f(+S.eq[k])}</td><td class="n">${ok ? f(v) : '–'}</td><td class="soft">${need}</td><td>${ok && Math.abs(v - +S.eq[k]) > 1e-6 ? `<button data-act="applyCal" data-k="${k}" data-v="${+v.toFixed(4)}">Apply</button>` : ''}</td></tr>`; }).join('')}
+      </tbody></table></div>`;
   }
 };
 function fmtLog(e) {
@@ -706,7 +798,7 @@ const fmtDT = d => d && !isNaN(d) ? d.toLocaleString([], { weekday: 'short', mon
 V.yeast = {
   html() {
     const b = cur(), y = b.yeast, f = y.form;
-    return `<div class="head"><div><h1>Yeast for ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Pitch rate, starter or rehydration, and the fermentation record.</p></div></div>
+    return `<div class="head"><div><h1>Yeast for ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Pitch rate, starter or rehydration. The yeast log is in Fermentation.</p></div></div>
     <div class="g2">
       <section class="card"><h2>Strain</h2><div class="fields">
         <label class="wide">Fill from list<select data-act="strainPick" aria-label="Strain list"><option value="">Other (enter below)</option>${Y.STRAINS.map(x => `<option value="${x.id}" ${x.id === y.strainId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
@@ -748,11 +840,6 @@ V.yeast = {
       <ol id="tl" class="steps"></ol>
     </section>` : ''}
     <div class="g2" style="margin-top:18px">
-      <section class="card"><h2>Yeast log</h2><div class="fields">
-        ${fld('Pitch temperature', 'b.yeast.log.pitchC', 'temp', { d: 1 })}
-        <label>Pitched at${dtIn('b.yeast.log.pitchAt', 'datetime-local')}</label><label>First visible activity${dtIn('b.yeast.log.activeAt', 'datetime-local')}</label>
-        <label class="wide">Notes<input type="text" data-k="b.yeast.log.notes" data-kind="text" id="f-b-yeast-log-notes" value="${esc(y.log.notes)}" placeholder="Krausen height, blow-off, off-flavours, harvest"></label>
-      </div><div class="kpis" id="ylog" style="margin-top:14px"></div><p class="soft" style="margin-top:8px">Gravities come from the notebook (Knockout and Final, Gravity).</p></section>
       <section class="card"><h2>Strain history</h2><div id="yhist"></div></section>
     </div>
     <details class="card" style="margin-top:18px;background:var(--panel);border-radius:14px;padding:6px 18px 14px"><summary>Method and equations</summary>
@@ -853,15 +940,195 @@ function starterPrep(b, k) {
 }
 function runSteps(b) { return Y.runStarter(0, b.yeast.starter.steps).steps; }
 
+// ----- Brew day helpers: notebook entries tied to a step input -----
+const bdId = (stage, qty, tag = '') => `bd-${stage}-${qty}${tag}`;
+function upsertLog(b, id, stage, qty, value, note = '') {
+  const i = b.log.findIndex(e => e.id === id);
+  if (value === '' || value == null || (typeof value === 'number' && !isFinite(value))) { if (i >= 0) b.log.splice(i, 1); return; }
+  const e = { id, t: i >= 0 ? b.log[i].t : localDT(), stage, qty, value, sampleC: '', note };
+  if (i >= 0) b.log[i] = { ...b.log[i], ...e }; else b.log.push(e);
+}
+const qKind = q => q === 'temp' ? 'temp' : q === 'vol' ? 'vol' : null;
+function bdIn(b, stage, qty, label, opt = {}) {
+  const id = bdId(stage, qty, opt.tag || ''), e = b.log.find(x => x.id === id), kind = qKind(qty);
+  let v = e ? (kind ? toD(kind, e.value) : e.value) : '';
+  if (v !== '' && isFinite(v)) v = +(+v).toFixed(opt.d ?? (qty === 'sg' ? 3 : qty === 'pH' ? 2 : 1));
+  const u = opt.u ?? (kind ? unitOf(kind) : qty === 'acid' ? 'mL' : qty === 'tds' ? 'ppm' : qty === 'o2' ? 's' : '');
+  return `<label>${label}<span class="unit"><input type="number" inputmode="decimal" step="any" data-bd="${id}" data-stage="${stage}" data-qty="${qty}" data-note="${esc(opt.note || '')}" value="${esc(v)}" ${opt.ph ? `placeholder="${esc(opt.ph)}"` : ''}>${u ? `<span>${u}</span>` : ''}</span></label>`;
+}
+document.addEventListener('change', e => {
+  const el = e.target; if (!el.dataset?.bd) return;
+  const b = cur(); if (!b) return;
+  const q = el.dataset.qty, kind = qKind(q);
+  const v = el.value === '' ? '' : kind ? fromD(kind, parseFloat(el.value)) : parseFloat(el.value);
+  upsertLog(b, el.dataset.bd, el.dataset.stage, q, v, el.dataset.note || '');
+  save('batches/' + b.id);
+  if (view !== 'brewday') { refresh(); return; }
+  // Re-render the step (trim advice, step markers) and keep focus where it moved.
+  setTimeout(() => {
+    const a = document.activeElement, sel = a?.dataset?.bd ? `[data-bd="${a.dataset.bd}"]` : a?.id ? '#' + CSS.escape(a.id) : null;
+    render(); if (sel) $(sel)?.focus();
+  }, 0);
+});
+
+// ----- Timers (mash, boil) with hop alerts -----
+const tLeft = t => !t ? null : t.pausedLeft != null ? t.pausedLeft : t.durMs - (Date.now() - t.startAt);
+const fmtClock = ms => { const neg = ms < 0; ms = Math.abs(ms); const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return `${neg ? '+' : ''}${h ? h + ':' + pad(m) : m}:${pad(x)}`; };
+let audioCtx = null, wakeLock = null;
+function beep() {
+  try { audioCtx ??= new (window.AudioContext || window.webkitAudioContext)(); const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.25, audioCtx.currentTime); o.start(); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 1.2); o.stop(audioCtx.currentTime + 1.2); } catch (e) { }
+}
+function alarm(msg) {
+  beep(); setTimeout(beep, 1400); navigator.vibrate?.([400, 150, 400, 150, 400]); toast(msg);
+  try { if (window.Notification?.permission === 'granted') navigator.serviceWorker?.ready.then(r => r.showNotification('Brew lab', { body: msg, tag: 'brewlab-timer', icon: '../icons/icon-192.png' })).catch(() => new Notification('Brew lab', { body: msg })); } catch (e) { }
+}
+async function holdScreen(on) {
+  try { if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; } } catch (e) { }
+}
+// Hop additions for the boil timer: due when the remaining time reaches the addition time.
+function boilEvents(b) {
+  const bm = +b.boilMin || 0;
+  return b.hops.map((h, i) => ({ h, i, key: 'hop:' + (h.gid || i), atMin: h.use === 'First wort' ? null : h.use === 'Boil' ? Math.min(+h.min || 0, bm) : null }))
+    .filter(x => x.atMin != null).sort((a, c) => c.atMin - a.atMin);
+}
+setInterval(() => {
+  const b = cur(); if (!b?.brewday) return;
+  const T = b.brewday.timers, F = b.brewday.fired; let running = false, changed = false;
+  for (const k of Object.keys(T)) {
+    const left = tLeft(T[k]); if (T[k].pausedLeft == null) running = true;
+    if (left <= 0 && !F[k + ':end']) { F[k + ':end'] = true; changed = true; alarm(k === 'boil' ? 'Boil complete: flame out.' : 'Mash time complete: start lautering.'); }
+    if (k === 'boil' && T[k].pausedLeft == null) for (const ev of boilEvents(b)) if (ev.atMin < +b.boilMin && left <= ev.atMin * 60000 && !F[ev.key]) { F[ev.key] = true; changed = true; alarm(`Add ${r(ev.h.g, 0)} g ${ev.h.name || 'hops'} (${ev.atMin} min remaining).`); }
+  }
+  if (changed) save('batches/' + b.id);
+  holdScreen(running);
+  if (view === 'brewday') for (const el of document.querySelectorAll('[data-clock]')) { const t = T[el.dataset.clock]; el.textContent = t ? fmtClock(tLeft(t)) : fmtClock((+el.dataset.min || 0) * 60000); }
+}, 1000);
+
+// ----- Brew sheet (printable plan) -----
+function hopWhen(h, bm) { return h.use === 'Dry hop' ? `dry hop, ${r(h.min, 0)} days` : h.use === 'Whirlpool' ? `whirlpool${+h.min ? ', ' + r(h.min, 0) + ' min' : ''}` : h.use === 'First wort' ? 'first wort' : +h.min >= bm ? 'start of boil' : `${r(h.min, 0)} min remaining`; }
+V.sheet = {
+  html() {
+    const b = cur(), c = calc(b), k = yeastCalc(b), y = b.yeast, bm = +b.boilMin || 0;
+    const now = c.ok && c.planMl > 0 ? Math.round(c.planMl * 0.75 * 10) / 10 : 0;
+    const salts = which => C.SALTS.filter(sl => (which === 'mash' ? c.mashS : c.spS)[sl.id] > 0).map(sl => `${esc(sl.name)} ${r((which === 'mash' ? c.mashS : c.spS)[sl.id], 1)} g`).join(', ') || 'none';
+    const kv = (a, v) => `<tr><td>${a}</td><td class="num">${v}</td></tr>`;
+    return `<div class="head"><div><h1>Brew sheet: ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">${esc(b.style || '')} · brew date ${esc(b.date)} · plan values only</p></div><div class="row noprint"><button data-act="printShop">Print</button><a class="btnlink" href="#brewday" style="margin:0">Start brew day</a></div></div>
+    ${!c.ok ? '<div class="warn">No grain bill yet.</div>' : ''}
+    <div class="grid sheet">
+      <section class="card"><h2>Targets</h2><table class="pm"><tbody>
+        ${kv('Original gravity', c.ok ? r(c.grav.og, 3) : '–')}${kv('Pre-boil gravity', c.ok ? r(c.grav.pre, 3) : '–')}${kv('Pre-boil volume (hot)', fmtU('vol', c.v.preHot))}${kv('Post-boil volume (hot)', fmtU('vol', c.v.postHot))}${kv('Into fermenter', fmtU('vol', +b.batchL))}
+        ${kv('Mash pH (target / predicted)', c.ok ? `${r(c.tgt, 2)} / ${r(c.pHp, 2)}` : '–')}${kv('Bitterness (Tinseth)', b.hops.length ? r(c.ibu.tinseth, 0) + ' IBU' : '–')}${kv('Colour', c.ok ? r(c.grav.srm, 0) + ' SRM' : '–')}
+      </tbody></table></section>
+      <section class="card"><h2>Water</h2><table class="pm"><thead><tr><th>Vessel</th><th>Volume</th><th>Additions</th></tr></thead><tbody>
+        <tr><td>Mash (strike)</td><td class="num">${fmtU('vol', c.v.mash)}</td><td>${salts('mash')}${now ? `; ${esc(c.acid.name)} ${r(now, 1)} mL` : ''}</td></tr>
+        <tr><td>Sparge</td><td class="num">${fmtU('vol', c.v.sparge)}</td><td>${salts('sparge')}</td></tr>
+        <tr><td>Trim reserve</td><td></td><td>${now ? `${r(c.planMl - now, 1)} mL ${esc(c.acid.name)} at 10–15 min, if pH is high` : '–'}</td></tr>
+        </tbody></table><p class="soft" style="margin-top:6px">Source: ${b.water.source === 'di' ? '18 MΩ·cm DI' : b.water.source === 'custom' ? 'custom profile' : 'RO'}; total ${fmtU('vol', c.v.total)}.</p></section>
+      <section class="card"><h2>Mash</h2><table class="pm"><tbody>
+        ${b.grains.map(g => kv(esc(g.name), fmtU('mass', +g.kg))).join('')}
+        ${kv('Strike water temperature', c.ok ? fmtU('temp', c.strikeC, 0) : '–')}${kv('Mash temperature', fmtU('temp', +b.mash.tempC, 0))}${kv('Mash time', r(b.mash.min, 0) + ' min')}${kv('Sparge water temperature', fmtU('temp', +b.mash.spargeC, 0))}
+      </tbody></table></section>
+      <section class="card"><h2>Boil, ${r(bm, 0)} min</h2><table class="pm"><thead><tr><th>Addition</th><th>Amount</th><th>When</th></tr></thead><tbody>
+        ${[...b.hops].sort((a, c2) => (+c2.min || 0) - (+a.min || 0)).map(h => `<tr><td>${esc(h.name || 'Hop')} ${h.alpha ? `<span class="soft">${r(h.alpha, 1)}% α</span>` : ''}</td><td class="num">${r(h.g, 0)} g</td><td>${hopWhen(h, bm)}</td></tr>`).join('') || '<tr><td class="soft" colspan="3">No hops.</td></tr>'}
+        ${b.extras.filter(x => x.name).map(x => `<tr><td>${esc(x.name)}</td><td class="num">${esc(`${x.qty ?? ''} ${x.unit || ''}`.trim())}</td><td></td></tr>`).join('')}
+      </tbody></table></section>
+      <section class="card"><h2>Yeast</h2><p>${esc(yeastSummary(b))}</p>
+        ${y.form === 'dry' ? `<p class="soft">Rehydrate in ${r(10 * k.dry.n * y.dry.sachetG, 0)} mL water at ${esc(y.dry.rehydC)} °C, 15–30 min, or direct pitch.</p>` : ''}
+        ${k.tl.length ? `<ol class="steps">${k.tl.map(e => `<li><b>${esc(fmtDT(e.at))}</b>: ${esc(e.label)}</li>`).join('')}</ol>` : ''}
+        ${k.strain ? `<p class="soft">Fermentation ${k.strain.tempC[0]}–${k.strain.tempC[1]} °C (producer data).</p>` : ''}</section>
+    </div>`;
+  }
+};
+
+// ----- Brew day (guided) -----
+function bdSteps(b) {
+  const c = calc(b), k = yeastCalc(b), y = b.yeast, bm = +b.boilMin || 0;
+  const now = c.ok && c.planMl > 0 ? Math.round(c.planMl * 0.75 * 10) / 10 : 0;
+  const saltList = which => { const src = which === 'mash' ? c.mashS : c.spS; const l = C.SALTS.filter(sl => src[sl.id] > 0); return l.length ? `<ul class="plain">${l.map(sl => `<li><b>${r(src[sl.id], 1)} g</b> ${esc(sl.name)}</li>`).join('')}</ul>` : '<p class="soft">No salts.</p>'; };
+  const timer = (key, min, label) => { const t = b.brewday.timers[key]; const run = t && t.pausedLeft == null; return `<div class="timer"><span class="soft">${label}</span><b class="clock num" data-clock="${key}" data-min="${min}">${fmtClock(t ? tLeft(t) : min * 60000)}</b>
+    <div class="row">${run ? `<button data-act="tPause" data-t="${key}">Pause</button>` : `<button class="pri" data-act="tStart" data-t="${key}" data-min="${min}">${t ? 'Resume' : 'Start'} ${min} min timer</button>`}${t ? `<button class="ghost" data-act="tReset" data-t="${key}">Reset</button>` : ''}</div></div>`; };
+  const ph = latest(b, 'mash15', 'pH')?.value;
+  let trim = '';
+  if (c.ok && ph > 3 && ph < 8) {
+    const d = ph - c.tgt;
+    if (Math.abs(d) < 0.03) trim = `<div class="call"><div class="big">On target</div><span class="soft">No addition.</span></div>`;
+    else if (d > 0) { const n = c.beta * d / c.fa, ml = n / c.acid.mmolPerUnit; trim = `<div class="call"><span class="soft">Trim: add</span><div class="big num">${r(ml, 1)} mL</div><span class="soft">${esc(c.acid.name)}. Stir, wait 5 min, re-measure. β = ${r(c.beta, 0)} mEq/pH.</span></div>`; }
+    else { const gr = c.beta * -d / (1 + C.carb(c.tgt).q) * 84.007 / 1000; trim = `<div class="call"><span class="soft">${r(-d, 2)} below target. Optional:</span><div class="big num">${r(gr, 1)} g</div><span class="soft">baking soda. Stir, wait 5 min, re-measure.</span></div>`; }
+  }
+  const ev = boilEvents(b), wp = b.hops.filter(h => h.use === 'Whirlpool'), fw = b.hops.filter(h => h.use === 'First wort');
+  const hopRow = h => `<li><label class="chk"><input type="checkbox" data-act="hopIn" data-key="${esc('hop:' + (h.gid || b.hops.indexOf(h)))}" ${b.brewday.hopsIn['hop:' + (h.gid || b.hops.indexOf(h))] ? 'checked' : ''}><span><b>${r(h.g, 0)} g ${esc(h.name || 'hops')}</b> <span class="soft">${hopWhen(h, bm)}</span></span></label></li>`;
+  const pitchT = k.strain ? k.strain.tempC[0] : y.kind === 'lager' ? 10 : 18;
+  return [
+    { id: 'water', title: 'Measure water', body: `<p>${b.water.source === 'di' ? '18 MΩ·cm DI' : 'RO'} water: <b>${fmtU('vol', c.v.total)}</b> in total.</p><p>Mash: <b>${fmtU('vol', c.v.mash)}</b>. Sparge: <b>${fmtU('vol', c.v.sparge)}</b>.</p>`, inputs: bdIn(b, 'water', 'tds', 'Water TDS', { ph: '0–10' }) },
+    { id: 'strike', title: 'Heat strike water, add salts and acid', body: `<p>Heat <b>${fmtU('vol', c.v.mash)}</b> to <b>${c.ok ? fmtU('temp', c.strikeC, 0) : '–'}</b> (mash ${fmtU('temp', +b.mash.tempC, 0)}, grain ${fmtU('temp', +b.mash.grainC, 0)}).</p><h3>Mash salts</h3>${saltList('mash')}${now ? `<h3>Acid</h3><p><b>${r(now, 1)} mL</b> ${esc(c.acid.name)} (75 % of ${r(c.planMl, 1)} mL; ${r(c.planMl - now, 1)} mL held back).</p><div class="row"><button data-act="bdAcid" data-ml="${now}">Log ${r(now, 1)} mL added</button></div>` : ''}`,
+      inputs: bdIn(b, 'strike', 'temp', 'Strike water temperature') + bdIn(b, 'strike', 'acid', 'Acid added', { note: c.acid.name }) },
+    { id: 'mashin', title: 'Mash in', body: `<p>Add <b>${fmtU('mass', c.kg)}</b> grain to the strike water while stirring; break up dough balls. Check the temperature after 5 min; target <b>${fmtU('temp', +b.mash.tempC, 0)}</b>. Close the lid.</p>${timer('mash', +b.mash.min || 60, 'Mash')}`, inputs: bdIn(b, 'mashin', 'temp', 'Mash temperature') },
+    { id: 'mashph', title: 'Mash pH at 10–15 min', body: `<p>Take a sample, cool it to room temperature (20–25 °C), and read pH. Target <b>${r(c.tgt, 2)}</b>${c.ok ? `, predicted ${r(c.pHp, 2)}` : ''}.</p>${trim}`, inputs: bdIn(b, 'mash15', 'pH', 'Mash pH (cooled sample)') + bdIn(b, 'mash15', 'acid', 'Trim acid added', { tag: '-trim', note: c.acid.name + ' (trim)' }) },
+    { id: 'sparge', title: 'Lauter and batch sparge', body: `<ol class="steps"><li>At the end of the mash, vorlauf until clear and drain the first runnings into the kettle.</li><li>Add <b>${fmtU('vol', c.v.sparge)}</b> sparge water at <b>${fmtU('temp', +b.mash.spargeC, 0)}</b> with the sparge salts, stir well, rest 10 min.</li><li>Vorlauf and drain completely.</li></ol><h3>Sparge salts</h3>${saltList('sparge')}${fw.length ? `<h3>First wort hops</h3><ul class="plain">${fw.map(hopRow).join('')}</ul>` : ''}<p class="soft">Target pre-boil: ${fmtU('vol', c.v.preHot)} at ${c.ok ? r(c.grav.pre, 3) : '–'}.</p>`,
+      inputs: bdIn(b, 'preboil', 'vol', 'Pre-boil volume (hot)') + bdIn(b, 'preboil', 'sg', 'Pre-boil gravity', { ph: c.ok ? r(c.grav.pre, 3) : '' }) },
+    { id: 'boil', title: `Boil, ${r(bm, 0)} min`, body: `${timer('boil', bm, 'Boil')}<h3>Hop additions</h3>${ev.length ? `<ul class="plain">${ev.map(x => hopRow(x.h)).join('')}</ul>` : '<p class="soft">No boil hops.</p>'}<p class="soft">Alerts sound at each addition while the app is open; the screen is kept on during timers where supported.</p>`, inputs: '' },
+    { id: 'knockout', title: 'Flame out', body: `<p>Measure the hot volume. Target <b>${fmtU('vol', c.v.postHot)}</b>.</p>${wp.length ? `<h3>Whirlpool hops</h3><ul class="plain">${wp.map(hopRow).join('')}</ul>` : ''}`, inputs: bdIn(b, 'knockout', 'vol', 'Post-boil volume (hot)') },
+    { id: 'chill', title: 'Chill', body: `<p>Chill to <b>${fmtU('temp', pitchT, 0)}</b> or slightly below${k.strain ? ` (${esc(k.strain.name)}: ${k.strain.tempC[0]}–${k.strain.tempC[1]} °C)` : ''}. Transfer to the sanitised fermenter.</p>`, inputs: bdIn(b, 'chill', 'temp', 'Wort temperature') },
+    { id: 'o2', title: 'Oxygenate', body: `<p>Typical for ${fmtU('vol', +b.batchL)} of ale wort: pure O₂ through a 0.5 µm stone, about 60 s at 1 L/min; higher gravity or lager wort takes more. Shaking or splashing reaches lower dissolved O₂.</p>`, inputs: bdIn(b, 'chill', 'o2', 'Oxygen time') },
+    { id: 'pitch', title: 'Pitch yeast', body: `<p>${esc(yeastSummary(b))}</p>${y.form === 'dry' ? `<p class="soft">Rehydrated or direct pitch (Yeast page).</p>` : k.useStarter ? `<p class="soft">Decant the starter, leaving 100–200 mL, swirl and pitch.</p>` : ''}<div class="row"><button class="pri" data-act="pitchNow">Pitched now</button>${y.log.pitchAt ? `<span class="soft">Pitched ${esc(y.log.pitchAt.replace('T', ' '))}</span>` : ''}</div>`,
+      inputs: fld('Pitch temperature', 'b.yeast.log.pitchC', 'temp', { d: 1 }) },
+    { id: 'og', title: 'Original gravity and volume', body: `<p>Target OG <b>${c.ok ? r(c.grav.og, 3) : '–'}</b>, ${fmtU('vol', +b.batchL)} into the fermenter.</p>`, inputs: bdIn(b, 'knockout', 'sg', 'Original gravity', { ph: c.ok ? r(c.grav.og, 3) : '' }) + bdIn(b, 'ferm', 'vol', 'Volume into fermenter') },
+  ];
+}
+V.brewday = {
+  html() {
+    const b = cur(), steps = bdSteps(b), i = Math.max(0, Math.min(steps.length - 1, +b.brewday.step || 0)), st = steps[i];
+    return `<div class="bd">
+      <div class="head"><div><h1>Brew day</h1><p class="soft" style="margin:6px 0 0">${esc(b.name)} · step ${i + 1} of ${steps.length}</p></div>${b.status !== 'Brew day' && b.status === 'Planning' ? '<button data-act="setStatus" data-s="Brew day">Set status: Brew day</button>' : ''}</div>
+      <nav class="pills" aria-label="Steps">${steps.map((x, j) => `<button class="${j === i ? 'on' : ''} ${b.log.some(e => e.id.startsWith('bd-') && x.inputs.includes(e.id)) ? 'done' : ''}" data-act="bdGo" data-i="${j}" title="${esc(x.title)}">${j + 1}</button>`).join('')}</nav>
+      <section class="card bdstep"><h2>${esc(st.title)}</h2>${st.body}${st.inputs ? `<div class="fields" style="margin-top:14px">${st.inputs}</div>` : ''}</section>
+      <div class="row bdnav">${i > 0 ? `<button data-act="bdGo" data-i="${i - 1}">← Back</button>` : ''}${i < steps.length - 1 ? `<button class="pri" data-act="bdGo" data-i="${i + 1}">Next: ${esc(steps[i + 1].title)} →</button>` : `<button class="pri" data-act="bdFinish">Finish brew day → Fermentation</button>`}</div>
+    </div>`;
+  }
+};
+
+// ----- Fermentation and packaging -----
+V.ferment = {
+  html() {
+    const b = cur(), y = b.yeast;
+    const ent = b.log.filter(e => ['fermcheck', 'final', 'ferm'].includes(e.stage)).sort((a, c) => (a.t || '').localeCompare(c.t || ''));
+    return `<div class="head"><div><h1>Fermentation: ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Yeast log, gravity readings and packaging.</p></div>
+      <div class="row">${['Fermenting', 'Conditioning', 'On tap'].map(x => `<button class="${b.status === x ? 'pri' : ''}" data-act="setStatus" data-s="${x}">${x}</button>`).join('')}</div></div>
+    <div class="g2">
+      <section class="card"><h2>Yeast log</h2><div class="fields">
+        ${fld('Pitch temperature', 'b.yeast.log.pitchC', 'temp', { d: 1 })}
+        <label>Pitched at${dtIn('b.yeast.log.pitchAt', 'datetime-local')}</label><label>First visible activity${dtIn('b.yeast.log.activeAt', 'datetime-local')}</label>
+        <label class="wide">Notes<input type="text" data-k="b.yeast.log.notes" data-kind="text" id="f-b-yeast-log-notes" value="${esc(y.log.notes)}" placeholder="Krausen height, blow-off, off-flavours, harvest"></label>
+      </div><div class="kpis" id="ylog" style="margin-top:14px"></div><p class="soft" style="margin-top:8px">OG from the brew-day step; FG from the readings.</p></section>
+      <section class="card"><h2>Readings</h2><div class="fields">
+        <label>Gravity<input type="number" inputmode="decimal" step="0.001" id="fg-sg" placeholder="1.0xx"></label>
+        <label>Temperature<span class="unit"><input type="number" inputmode="decimal" step="any" id="fg-t"><span>${unitOf('temp')}</span></span></label>
+        <label class="wide">Note<input type="text" id="fg-n" placeholder="Optional"></label></div>
+        <div class="row" style="margin-top:10px"><button class="pri" data-act="fermAdd">Record reading</button><button data-act="fermFinal">Record as final gravity</button></div>
+        ${ent.length ? `<div class="scroll" style="margin-top:12px"><table class="pm"><thead><tr><th>Time</th><th>Stage</th><th>Value</th><th></th></tr></thead><tbody>${ent.map(e => `<tr><td class="num">${esc((e.t || '').replace('T', ' '))}</td><td>${esc(stageName(e.stage))}</td><td>${esc(fmtLog(e))}${e.note ? ` <span class="soft">${esc(e.note)}</span>` : ''}</td><td><button class="x" data-act="delLog" data-id="${esc(e.id)}" aria-label="Delete entry">×</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="soft" style="margin-top:10px">No readings yet.</p>'}
+      </section>
+    </div>
+    <section class="card" style="margin-top:18px"><h2>Packaging</h2><div class="fields">
+      <label>Date${dtIn('b.pack.date', 'date')}</label><label>Method${inp('b.pack.method', 'text')}</label>${fld('Volume packaged', 'b.pack.volL', 'vol')}${fld('Carbonation', 'b.pack.co2', 'num', { d: 1, u: 'vol CO₂' })}
+      <label class="wide">Notes<input type="text" data-k="b.pack.notes" data-kind="text" id="f-b-pack-notes" value="${esc(b.pack.notes)}" placeholder="Priming, pressure and temperature, clarity"></label></div></section>`;
+  },
+  out() {
+    const b = cur(), k = yeastCalc(b), lg = $('#ylog'); if (!lg) return;
+    const kp = (lab, v, cls = '') => `<div class="kpi"><b class="num ${cls}">${v}</b><span>${lab}</span></div>`;
+    lg.innerHTML = kp('Lag time', k.lagH != null ? r(k.lagH, 1) + ' h' : '–') + kp('OG (measured)', k.ogMeas ? r(k.ogMeas, 3) : '–') + kp('FG', k.fg ? r(k.fg, 3) : '–')
+      + kp('Apparent attenuation', isFinite(k.aa) ? r(k.aa, 0) + ' %' : '–', isFinite(k.aa) && k.strain ? (k.aa >= k.strain.att[0] - 2 && k.aa <= k.strain.att[1] + 2 ? 'good' : 'bad') : '');
+  }
+};
+
 // ----- Shopping list -----
 // Built from the recipe and the water plan each time; nothing is stock-tracked.
 const ceilTo = (x, step) => Math.ceil(x / step - 1e-9) * step;
 function shopItems(b) {
   const c = calc(b), groups = [];
   const grains = {};
-  for (const g of b.grains) { const k = g.maltId || g.name; grains[k] ??= { name: g.name, kg: 0 }; grains[k].kg += +g.kg || 0; }
+  for (const g of b.grains) { const k = g.maltId || g.name; grains[k] ??= { name: g.name, kg: 0, subs: S.malts.find(m => m.id === g.maltId)?.subs || '' }; grains[k].kg += +g.kg || 0; }
   const gl = Object.entries(grains).filter(([, g]) => g.kg > 0).map(([k, g]) => ({
-    key: 'grain:' + k, name: g.name, amount: fmtU('mass', g.kg),
+    key: 'grain:' + k, name: g.name, amount: fmtU('mass', g.kg), subs: g.subs,
     note: us() ? `buy ${r(ceilTo(g.kg * LB, 0.25), 2)} lb` : `buy ${r(ceilTo(g.kg, 0.1), 1)} kg`,
   }));
   if (gl.length) groups.push({ title: 'Grain', items: gl });
@@ -905,7 +1172,7 @@ V.shop = {
     if (!groups.length) { el.innerHTML = `<div class="empty">${glass(6)}<h2>Empty list</h2><p class="soft">Add malts, hops and yeast on the Recipe page.</p><button class="pri" onclick="location.hash='recipe'">Open recipe</button></div>`; return; }
     const left = groups.reduce((a, g) => a + g.items.filter(it => !b.shop.have[it.key]).length, 0);
     el.innerHTML = `<p class="soft noprint">${left ? `${left} item${left > 1 ? 's' : ''} to buy` : 'All items in stock.'}</p><div class="grid">${groups.map(g => `<section class="card shop"><h2>${esc(g.title)}</h2><ul>
-      ${g.items.map(it => `<li class="${b.shop.have[it.key] ? 'got' : ''}"><label><input type="checkbox" data-act="have" data-key="${esc(it.key)}" ${b.shop.have[it.key] ? 'checked' : ''}><span><b>${esc(it.name)}</b><span class="soft">${esc(it.note)}</span></span><span class="num amt">${esc(it.amount)}</span></label></li>`).join('')}
+      ${g.items.map(it => `<li class="${b.shop.have[it.key] ? 'got' : ''}"><label><input type="checkbox" data-act="have" data-key="${esc(it.key)}" ${b.shop.have[it.key] ? 'checked' : ''}><span><b>${esc(it.name)}</b><span class="soft">${esc(it.note)}</span>${it.subs ? `<span class="soft subs">Also sold as / substitute: ${esc(it.subs)}</span>` : ''}</span><span class="num amt">${esc(it.amount)}</span></label></li>`).join('')}
       </ul></section>`).join('')}</div>`;
   }
 };
@@ -972,7 +1239,7 @@ V.equipment = {
       <section class="card"><h2>Mash</h2><div class="fields">
         <label class="wide">Mash tun${inp('eq.mashTun', 'text')}</label>${fld('Capacity', 'eq.mashTunL', 'vol')}${fld('Dead space', 'eq.mashDeadL', 'vol')}
         <label>Lautering${sel('eq.sparge', [['Batch sparge', 'Batch sparge']], e.sparge)}</label>
-        ${fld('Mash thickness', 'eq.thicknessLpkg', 'thick')}${fld('Grain absorption', 'eq.absorbLpkg', 'absorb')}${fld('Brewhouse efficiency', 'eq.effPct', 'num', { u: '%' })}
+        ${fld('Mash thickness', 'eq.thicknessLpkg', 'thick')}${fld('Strike temperature allowance', 'eq.strikeAdjC', 'dtemp')}${fld('Grain absorption', 'eq.absorbLpkg', 'absorb')}${fld('Brewhouse efficiency', 'eq.effPct', 'num', { u: '%' })}
       </div></section>
       <section class="card"><h2>Boil</h2><div class="fields">
         <label class="wide">Kettle${inp('eq.kettle', 'text')}</label>${fld('Capacity', 'eq.kettleL', 'vol')}${fld('Kettle loss', 'eq.kettleLossL', 'vol')}
@@ -1001,12 +1268,13 @@ const KINDS = [['base', 'Base / kilned'], ['crystal', 'Crystal / caramel'], ['ro
 V.malts = {
   html() {
     return `<div class="head"><div><h1>Malt library</h1><p class="soft" style="margin:6px 0 0">pHᵢ⁰ is the distilled-water mash pH; bᵢ the buffering capacity in mEq/(kg·pH). Estimates are derived from type and colour; measured values replace them.</p></div><button class="pri" data-act="addMalt">Add malt</button></div>
-    <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Type</th><th>Colour [°L]</th><th>Extract [ppg]</th><th>pHᵢ⁰</th><th>bᵢ</th><th>Lactic [%]</th><th>Source</th><th></th></tr></thead><tbody>
+    <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Type</th><th>Colour [°L]</th><th>Extract [ppg]</th><th>pHᵢ⁰</th><th>bᵢ</th><th>Lactic [%]</th><th>Also sold as / substitutes</th><th>Source</th><th></th></tr></thead><tbody>
     ${S.malts.map((m, i) => `<tr><td>${inp(`malts.${i}.name`, 'text', { aria: 'Name' })}</td>
       <td><select data-act="kind" data-i="${i}" aria-label="Type">${KINDS.map(([v, t]) => `<option value="${v}" ${v === m.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
       <td>${inp(`malts.${i}.L`, 'num', { d: 1, aria: 'Colour' })}</td><td>${inp(`malts.${i}.ppg`, 'num', { d: 0, aria: 'Extract' })}</td>
       <td>${inp(`malts.${i}.pHDI`, 'num', { d: 2, step: '0.01', aria: 'pH DI' })}</td><td>${inp(`malts.${i}.b`, 'num', { d: 0, aria: 'Buffer' })}</td>
       <td>${m.kind === 'acid' ? inp(`malts.${i}.acidPct`, 'num', { d: 1, aria: 'Lactic acid percent' }) : ''}</td>
+      <td>${inp(`malts.${i}.subs`, 'text', { aria: 'Also sold as or substitutes', cls: 'subs' })}</td>
       <td>${m.src === 'est' ? '<span class="soft">Estimate</span>' : `<span class="tag">Measured</span> <button class="ghost" data-act="estMalt" data-i="${i}">Re-estimate</button>`}</td>
       <td><button class="x" data-act="delMalt" data-i="${i}" aria-label="Remove ${esc(m.name)}">×</button></td></tr>`).join('')}
     </tbody></table></div>
@@ -1060,6 +1328,37 @@ V.method = {
       <dt>η</dt><dd>brewhouse efficiency [–]</dd><dt>p<sub>i</sub></dt><dd>malt extract potential [gravity points·gal/lb]</dd><dt>MCU</dt><dd>Σ m<sub>i</sub> L<sub>i</sub> / V<sub>ferm</sub> [°L·lb/gal]</dd></dl>
       <p class="soft">Volumes and gravity use US units internally for the gravity formula; the app stores everything in SI and converts for display.</p>
     </section>
+    <section class="card" style="margin-top:18px"><h2>Style water guidance</h2>
+      <p>Ranges per style family for the finished brewing water (mash plus sparge), shown as shaded bands behind the Resulting water bars. They are flavour heuristics, not derivations: sulfate accentuates dry, firm hop bitterness; chloride accentuates malt body and roundness; Ca²⁺ of about 50 mg/L or more supports mash enzymes, clarity, oxalate removal and flocculation. "Use these targets" sets mid-range values that satisfy the SO₄²⁻:Cl⁻ range, with Mg²⁺ 5 and Na⁺ 10 mg/L. The family is taken from the style name unless chosen on the Recipe page.</p>
+      <div class="scroll"><table class="style"><thead><tr><th>Family</th><th>Examples</th><th class="n">Ca²⁺</th><th class="n">Cl⁻</th><th class="n">SO₄²⁻</th><th class="n">SO₄²⁻:Cl⁻</th><th class="n">Mash pH</th></tr></thead><tbody>
+      ${Styles.FAMILIES.map(f => `<tr><td>${esc(f.name)}</td><td class="soft">${esc(f.examples)}</td>${['Ca', 'Cl', 'SO4'].map(k => `<td class="num">${f.r[k][0]}–${f.r[k][1]}</td>`).join('')}<td class="num">${f.r.ratio[0]}–${f.r.ratio[1]}</td><td class="num">${f.r.pH[0].toFixed(1)}–${f.r.pH[1].toFixed(1)}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="soft">Ions in mg/L, ratio by mass, pH of a cooled mash sample. All families: Mg²⁺ ${Styles.CAPS.Mg[0]}–${Styles.CAPS.Mg[1]} mg/L, Na⁺ ${Styles.CAPS.Na[0]}–${Styles.CAPS.Na[1]} mg/L. Sources: J. Palmer and C. Kaminski, <i>Water: A Comprehensive Guide for Brewers</i> (Brewers Publications, 2013); J. Palmer, style-based salt table (pale/amber/dark × hoppy/balanced/malty), <i>Brew Your Own</i> Water Bootcamp; mash pH ranges after K. Troester, braukaiser.com.</p>
+    </section>
+    <div class="g2" style="margin-top:18px">
+    <section class="card"><h2>Bitterness</h2>
+      <p>The app reports Tinseth. Brewing Classic Styles and other older sources quote Rager, which reads higher for the same hops, mainly at short boil times and low gravity; the Recipe page shows both.</p>
+      <h3>Tinseth</h3>
+      <div class="eq">IBU = Σ<sub>i</sub> U<sub>i</sub> α<sub>i</sub> m<sub>i</sub> · 1000 / V<sub>pc</sub></div>
+      <div class="eq">U<sub>i</sub> = 1.65 · 0.000125<sup>(G<sub>b</sub> − 1)</sup> · (1 − e<sup>−0.04 t<sub>i</sub></sup>) / 4.15</div>
+      <h3>Rager</h3>
+      <div class="eq">IBU = Σ<sub>i</sub> U<sub>i</sub> α<sub>i</sub> m<sub>i</sub> · 1000 / [V<sub>pc</sub> (1 + GA)]</div>
+      <div class="eq">U<sub>i</sub> = 0.1811 + 0.1386 tanh[(t<sub>i</sub> − 31.32) / 18.27],&nbsp; GA = max[0, (G<sub>b</sub> − 1.050) / 0.2]</div>
+      <dl class="nom"><dt>U<sub>i</sub></dt><dd>utilisation of addition i [–]</dd><dt>α<sub>i</sub></dt><dd>alpha acid mass fraction [–]</dd><dt>m<sub>i</sub></dt><dd>hop mass [g]</dd>
+      <dt>V<sub>pc</sub></dt><dd>post-boil volume, cooled [L]</dd><dt>G<sub>b</sub></dt><dd>boil gravity, mean of pre-boil and original gravity [–]</dd><dt>t<sub>i</sub></dt><dd>boil time of addition i [min]; first wort = full boil; whirlpool and dry hop = 0</dd><dt>GA</dt><dd>Rager gravity adjustment [–]</dd></dl>
+    </section>
+    <section class="card"><h2>Strike water and calibration</h2>
+      <h3>Strike temperature (Palmer)</h3>
+      <div class="eq">T<sub>s</sub> = (0.2 / θ) (T<sub>m</sub> − T<sub>g</sub>) + T<sub>m</sub> + ΔT<sub>tun</sub></div>
+      <dl class="nom"><dt>T<sub>s</sub></dt><dd>strike water temperature [°F]</dd><dt>T<sub>m</sub></dt><dd>target mash temperature [°F]</dd><dt>T<sub>g</sub></dt><dd>grain temperature [°F]</dd>
+      <dt>θ</dt><dd>mash thickness [qt/lb]</dd><dt>0.2</dt><dd>heat capacity of grain as an equivalent water volume per mass of grain [qt/lb]</dd><dt>ΔT<sub>tun</sub></dt><dd>mash tun allowance from Equipment [°F]; positive for a cold tun, calibrated from the measured mash-in temperature</dd></dl>
+      <h3>Back-calculation (Review page)</h3>
+      <div class="eq">η = (OG − 1) · 1000 · V<sub>pc</sub> / Σ(m<sub>i</sub> p<sub>i</sub>),&nbsp; V<sub>pc</sub> = V<sub>post,hot</sub> (1 − s)</div>
+      <div class="eq">r<sub>b</sub> = (V<sub>pre,hot</sub> − V<sub>post,hot</sub>) / t<sub>b</sub>,&nbsp; V<sub>loss</sub> = V<sub>post,hot</sub> (1 − s) − V<sub>ferm</sub></div>
+      <dl class="nom"><dt>η</dt><dd>brewhouse efficiency [–]</dd><dt>V<sub>pc</sub></dt><dd>post-boil volume, cooled [gal]</dd><dt>m<sub>i</sub>, p<sub>i</sub></dt><dd>malt mass [lb], extract potential [points·gal/lb]</dd>
+      <dt>V<sub>pre,hot</sub>, V<sub>post,hot</sub></dt><dd>measured hot volumes before and after the boil [gal]</dd><dt>s</dt><dd>cooling shrinkage [–]</dd><dt>r<sub>b</sub>, t<sub>b</sub></dt><dd>boil-off rate [gal/h], boil time [h]</dd><dt>V<sub>ferm</sub>, V<sub>loss</sub></dt><dd>volume into fermenter, kettle loss [gal]</dd></dl>
+      <p class="soft">If the post-boil volume is missing, efficiency uses V<sub>ferm</sub> + V<sub>loss</sub> from Equipment instead.</p>
+    </section></div>
     <section class="card" style="margin-top:18px"><h2>Sources and limits</h2>
       <p>Malt pH<sub>i</sub><sup>0</sup> and b<sub>i</sub> defaults are colour-based estimates in the range of Kai Troester's titrations (<a href="https://braukaiser.com">braukaiser.com</a>); measured values for the actual malts are more accurate. Ion targets follow Palmer and Kaminski, <i>Water</i> (Brewers Publications, 2013) and common style ranges. Kolbach's factors 3.5 and 7 are empirical. The model treats the mash as closed to CO₂ and ignores temperature effects on pK; that is why every reading is taken on a cooled sample.</p>
     </section>`;

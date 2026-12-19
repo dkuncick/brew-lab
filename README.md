@@ -25,6 +25,7 @@ docs/                 GitHub Pages site root
     index.html        shell and styles
     chem.js           chemistry engine (pure functions, SI units)
     yeast.js          yeast engine (pitch rate, viability, starter growth)
+    styles.js         water guidance by style family (ion and mash pH ranges)
     app.js            views
     store.js          local-first document store (localStorage)
     drive.js          Google Identity Services sign-in and Drive sync
@@ -34,6 +35,7 @@ docs/                 GitHub Pages site root
 tests/
   chem.test.js        node --test tests/chem.test.js
   yeast.test.js       node --test tests/yeast.test.js
+  brew.test.js        node --test tests/brew.test.js (IBU, strike water, calibration, style families)
   drive-sync.e2e.js   two-device sync against an in-memory Drive (Playwright)
 ```
 

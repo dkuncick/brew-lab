@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -304,7 +304,7 @@ const latest = (b, stage, qty) => b.log.filter(e => e.stage === stage && e.qty =
 // ---------- Pictures ----------
 function glass(srm, cls = 'glass') {
   const col = srm ? C.srmColor(srm) : 'transparent';
-  return `<svg class="${cls}" viewBox="0 0 100 130" aria-label="Predicted beer colour"><defs><linearGradient id="gl${Math.round(srm * 10)}" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".25"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient></defs>
+  return `<svg class="${cls}" viewBox="0 0 100 130" aria-label="Predicted beer color"><defs><linearGradient id="gl${Math.round(srm * 10)}" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".25"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient></defs>
   <ellipse cx="50" cy="126" rx="34" ry="4" fill="#000" opacity=".18"/>
   <path d="M14 22h72l-7 96a6 6 0 0 1-6 6H27a6 6 0 0 1-6-6z" fill="${col}"/>
   <path d="M14 22h72l-7 96a6 6 0 0 1-6 6H27a6 6 0 0 1-6-6z" fill="url(#gl${Math.round(srm * 10)})"/>
@@ -492,7 +492,6 @@ const ACT = {
   },
   syncNow() { runSync(true); },
   disconnect() { Drive.signOut(); syncLabel({ state: 'off', msg: 'Not connected to Drive' }); render(); toast('Disconnected. Data remains on this device and in Drive.'); },
-  saveClientId() { const v = ($('#clientId')?.value || '').trim(); if (v && !/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(v)) { toast('Invalid Google client ID (expected suffix .apps.googleusercontent.com).'); return; } Store.setLocal('clientId', v); render(); toast(v ? 'Client ID saved on this device' : 'Client ID cleared'); },
   exportAll() {
     const all = { app: 'brew-lab', exported: new Date().toISOString(), docs: {} };
     for (const k of Store.keys()) all.docs[k] = Store.get(k);
@@ -552,7 +551,7 @@ V.recipe = {
       </div></div></div>
     <div class="g2">
       <section class="card"><div class="row" style="justify-content:space-between"><h2>Grain bill</h2><button data-act="addGrain">Add malt</button></div>
-        ${b.grains.length ? `<div class="scroll"><table><thead><tr><th>Malt</th><th class="n">Amount</th><th class="n">%</th><th class="n">Colour</th><th></th></tr></thead><tbody>
+        ${b.grains.length ? `<div class="scroll"><table><thead><tr><th>Malt</th><th class="n">Amount</th><th class="n">%</th><th class="n">Color</th><th></th></tr></thead><tbody>
         ${b.grains.map((g, i) => `<tr><td><select data-act="grainPick" data-i="${i}" aria-label="Malt">${S.malts.some(m => m.id === g.maltId) ? '' : `<option>${esc(g.name)}</option>`}${S.malts.map(m => `<option value="${esc(m.id)}" ${m.id === g.maltId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></td>
           <td class="n"><span class="unit">${inp(`b.grains.${i}.kg`, 'mass', { aria: 'Amount' })}<span>${unitOf('mass')}</span></span></td>
           <td class="n" id="pct${i}"></td><td class="n nw">${r(g.L, 0)} °L</td>
@@ -598,7 +597,7 @@ V.recipe = {
     $('#glassBox').innerHTML = glass(c.grav.srm);
     b.grains.forEach((g, i) => { const el = $('#pct' + i); if (el) el.textContent = c.kg ? r(100 * (+g.kg || 0) / c.kg, 0) + '%' : ''; });
     const k = (lab, v) => `<div class="kpi"><b class="num">${v}</b><span>${lab}</span></div>`;
-    $('#rkpi').innerHTML = k('Grain', fmtU('mass', c.kg)) + k('Original gravity', c.kg ? r(c.grav.og, 3) : '–') + k('Pre-boil gravity', c.kg ? r(c.grav.pre, 3) : '–') + k('Colour', c.kg ? r(c.grav.srm, 0) + ' SRM' : '–')
+    $('#rkpi').innerHTML = k('Grain', fmtU('mass', c.kg)) + k('Original gravity', c.kg ? r(c.grav.og, 3) : '–') + k('Pre-boil gravity', c.kg ? r(c.grav.pre, 3) : '–') + k('Color', c.kg ? r(c.grav.srm, 0) + ' SRM' : '–')
       + k('Bitterness', b.hops.length ? r(c.ibu.tinseth, 0) + ' IBU' : '–')
       + k('Total water', fmtU('vol', c.v.total)) + k('Mash water', fmtU('vol', c.v.mash)) + k('Sparge water', fmtU('vol', c.v.sparge)) + k('Pre-boil (hot)', fmtU('vol', c.v.preHot))
       + k('Strike water', c.kg ? fmtU('temp', c.strikeC, 0) : '–');
@@ -753,7 +752,7 @@ V.notebook = {
       ${sorted.map(e => `<tr><td class="num">${esc((e.t || '').replace('T', ' '))}</td><td>${esc(stageName(e.stage))}</td><td>${esc((QTYS.find(q => q[0] === e.qty) || ['', e.qty])[1])}</td><td class="n">${esc(fmtLog(e))}</td><td class="n">${e.sampleC !== '' && e.sampleC != null ? esc(fmtU('temp', e.sampleC, 0)) : ''}</td><td>${esc(e.note)}</td><td><button class="x" data-act="delLog" data-id="${esc(e.id)}" aria-label="Delete entry">×</button></td></tr>`).join('')}
       </tbody></table></div>` : `<p class="soft">No entries. Brew-day readings (mash pH, gravities, volumes, temperatures) are listed here.</p>`}
     </section>
-    <section class="card" style="margin-top:18px"><h2>Tasting notes</h2><textarea id="f-b-tasting" data-k="b.tasting" data-kind="text" placeholder="Appearance, aroma, flavour, mouthfeel, changes for next batch…">${esc(b.tasting)}</textarea></section>`;
+    <section class="card" style="margin-top:18px"><h2>Tasting notes</h2><textarea id="f-b-tasting" data-k="b.tasting" data-kind="text" placeholder="Appearance, aroma, flavor, mouthfeel, changes for next batch…">${esc(b.tasting)}</textarea></section>`;
   },
   after() { const q = $('#lq'); if (q) q.dispatchEvent(new Event('change', { bubbles: true })); },
   out() {
@@ -987,7 +986,7 @@ function starterPrep(b, k) {
     const mL = st.L * 1000;
     li.push(`${n}Weigh <b>${r(st.dme, 0)} g</b> light dry malt extract for <b>${r(st.L, 2)} L</b> at ${r(st.sg, 3)}. Mark ${r(st.L, 2)} L on the flask (or boil in a pot and transfer if the flask is not borosilicate).`);
     li.push(`Dissolve the DME in about ${r(mL * 1.1, 0)} mL ${water()} water (≈10 % extra for boil-off). Optional: yeast nutrient at the label rate, and 1 to 2 drops of antifoam (e.g. Fermcap-S) to prevent boil-over.`);
-    li.push('Boil 10 to 15 min with a gentle boil, watching the first minutes for foam. Cover the mouth with aluminium foil for the last minutes of the boil.');
+    li.push('Boil 10 to 15 min with a gentle boil, watching the first minutes for foam. Cover the mouth with aluminum foil for the last minutes of the boil.');
     li.push(`Cool in a water bath to 18 to 22 °C with the foil in place. Top up to the ${r(st.L, 2)} L mark with boiled, cooled water. Check gravity if needed (target ${r(st.sg, 3)}).`);
     li.push(`Sanitise the stir bar, pack or jar exterior, scissors and the foil edge. Aerate by swirling, then pitch ${i === 0 ? src : `the decanted slurry from step ${i}`}. Add the stir bar.`);
     li.push(`Grow ${air[st.air] || ''} at 18 to 22 °C, foil loosely over the mouth (no airlock), for about ${Yeast.STEP_HOURS[st.air] || 48} h, until the krausen falls and the yeast settles.`);
@@ -1076,7 +1075,7 @@ V.sheet = {
     <div class="grid sheet">
       <section class="card"><h2>Targets</h2><table class="pm"><tbody>
         ${kv('Original gravity', c.ok ? r(c.grav.og, 3) : '–')}${kv('Pre-boil gravity', c.ok ? r(c.grav.pre, 3) : '–')}${kv('Pre-boil volume (hot)', fmtU('vol', c.v.preHot))}${kv('Post-boil volume (hot)', fmtU('vol', c.v.postHot))}${kv('Into fermenter', fmtU('vol', +b.batchL))}
-        ${kv('Mash pH (target / predicted)', c.ok ? `${r(c.tgt, 2)} / ${r(c.pHp, 2)}` : '–')}${kv('Bitterness (Tinseth)', b.hops.length ? r(c.ibu.tinseth, 0) + ' IBU' : '–')}${kv('Colour', c.ok ? r(c.grav.srm, 0) + ' SRM' : '–')}
+        ${kv('Mash pH (target / predicted)', c.ok ? `${r(c.tgt, 2)} / ${r(c.pHp, 2)}` : '–')}${kv('Bitterness (Tinseth)', b.hops.length ? r(c.ibu.tinseth, 0) + ' IBU' : '–')}${kv('Color', c.ok ? r(c.grav.srm, 0) + ' SRM' : '–')}
       </tbody></table></section>
       <section class="card"><h2>Water</h2><table class="pm"><thead><tr><th>Vessel</th><th>Volume</th><th>Additions</th></tr></thead><tbody>
         <tr><td>Mash (strike)</td><td class="num">${fmtU('vol', c.v.mash)}</td><td>${salts('mash')}${now ? `; ${esc(c.acid.name)} ${r(now, 1)} mL` : ''}</td></tr>
@@ -1157,7 +1156,7 @@ V.ferment = {
       <section class="card"><h2>Yeast log</h2><div class="fields">
         ${fld('Pitch temperature', 'b.yeast.log.pitchC', 'temp', { d: 1 })}
         <label>Pitched at${dtIn('b.yeast.log.pitchAt', 'datetime-local')}</label><label>First visible activity${dtIn('b.yeast.log.activeAt', 'datetime-local')}</label>
-        <label class="wide">Notes<input type="text" data-k="b.yeast.log.notes" data-kind="text" id="f-b-yeast-log-notes" value="${esc(y.log.notes)}" placeholder="Krausen height, blow-off, off-flavours, harvest"></label>
+        <label class="wide">Notes<input type="text" data-k="b.yeast.log.notes" data-kind="text" id="f-b-yeast-log-notes" value="${esc(y.log.notes)}" placeholder="Krausen height, blow-off, off-flavors, harvest"></label>
       </div><div class="kpis" id="ylog" style="margin-top:14px"></div><p class="soft" style="margin-top:8px">OG from the brew-day step; FG from the readings.</p></section>
       <section class="card"><h2>Readings</h2><div class="fields">
         <label>Gravity<input type="number" inputmode="decimal" step="0.001" id="fg-sg" placeholder="1.0xx"></label>
@@ -1249,22 +1248,16 @@ function riskBanner() {
 }
 function dataCard() {
   const lv = safetyLevel(), id = Drive.clientId(), linked = Store.getLocal('linked', false), st = Drive.status;
-  const fromCfg = !!window.BREWLAB_CONFIG?.googleClientId && !Store.getLocal('clientId', '');
   const btn = { connect: 'Connect Google Drive', signin: 'Sign in to Google Drive', retry: 'Retry sync' }[lv.next];
   return `<section class="card" id="safetyCard"><h2>Data and sync</h2>
     <p class="status ${lv.id}">${cloudIcon()}<b>${esc(lv.label)}</b></p>
     <p class="soft">${esc(lv.detail)}${linked && st.last ? ` Last sync ${esc(new Date(st.last).toLocaleString())}.` : ''}${linked && Store.getLocal('account', null)?.emailAddress ? ` Google account: ${esc(Store.getLocal('account').emailAddress)}.` : ''}</p>
-    ${!id ? '<p>Drive sync requires a Google OAuth client ID (advanced settings below).</p>' : ''}
+    ${!id ? '<p>Drive sync is not configured in this build (googleClientId in config.js).</p>' : ''}
     <div class="row">${btn ? `<button class="pri" data-act="connect">${btn}</button>` : linked ? '<button data-act="syncNow">Sync now</button>' : ''}${linked ? '<button class="ghost" data-act="disconnect">Disconnect</button>' : ''}</div>
     <p class="soft" style="margin-top:10px">Drive copy: plain JSON and CSV files in the Brew lab folder; the app can see only files it created.</p>
     ${ENV.standalone ? '' : `<details id="installSteps"><summary>Install steps for this browser</summary>
       <ol class="steps">${Safety.installSteps(ENV).map(x => `<li>${esc(x)}</li>`).join('')}</ol>
       <div class="row" style="margin-top:8px"><button data-act="copyUrl">Copy app address</button><span class="soft num">${esc(APP_URL)}</span></div></details>`}
-    <details><summary>Advanced: Google OAuth client ID</summary>
-      <p class="soft">${fromCfg ? 'Set for all devices in config.js. A value entered here overrides it on this device.' : 'Stored on this device only.'}</p>
-      <label>Client ID<input id="clientId" type="text" spellcheck="false" autocomplete="off" value="${esc(Store.getLocal('clientId', ''))}" placeholder="${esc(fromCfg ? id : '1234…apps.googleusercontent.com')}"></label>
-      <div class="row" style="margin-top:10px"><button data-act="saveClientId">Save</button></div>
-    </details>
   </section>`;
 }
 
@@ -1383,11 +1376,11 @@ V.equipment = {
 const KINDS = [['base', 'Base / kilned'], ['crystal', 'Crystal / caramel'], ['roast', 'Roasted'], ['acid', 'Acidulated'], ['adjunct', 'Adjunct']];
 V.malts = {
   html() {
-    return `<div class="head"><div><h1>Malt library</h1><p class="soft" style="margin:6px 0 0">pHᵢ⁰ is the distilled-water mash pH; bᵢ the buffering capacity in mEq/(kg·pH). Estimates are derived from type and colour; measured values replace them.</p></div><button class="pri" data-act="addMalt">Add malt</button></div>
-    <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Type</th><th>Colour [°L]</th><th>Extract [ppg]</th><th>pHᵢ⁰</th><th>bᵢ</th><th>Lactic [%]</th><th>Also sold as / substitutes</th><th>Source</th><th></th></tr></thead><tbody>
+    return `<div class="head"><div><h1>Malt library</h1><p class="soft" style="margin:6px 0 0">pHᵢ⁰ is the distilled-water mash pH; bᵢ the buffering capacity in mEq/(kg·pH). Estimates are derived from type and color; measured values replace them.</p></div><button class="pri" data-act="addMalt">Add malt</button></div>
+    <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Type</th><th>Color [°L]</th><th>Extract [ppg]</th><th>pHᵢ⁰</th><th>bᵢ</th><th>Lactic [%]</th><th>Also sold as / substitutes</th><th>Source</th><th></th></tr></thead><tbody>
     ${S.malts.map((m, i) => `<tr><td>${inp(`malts.${i}.name`, 'text', { aria: 'Name' })}</td>
       <td><select data-act="kind" data-i="${i}" aria-label="Type">${KINDS.map(([v, t]) => `<option value="${v}" ${v === m.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
-      <td>${inp(`malts.${i}.L`, 'num', { d: 1, aria: 'Colour' })}</td><td>${inp(`malts.${i}.ppg`, 'num', { d: 0, aria: 'Extract' })}</td>
+      <td>${inp(`malts.${i}.L`, 'num', { d: 1, aria: 'Color' })}</td><td>${inp(`malts.${i}.ppg`, 'num', { d: 0, aria: 'Extract' })}</td>
       <td>${inp(`malts.${i}.pHDI`, 'num', { d: 2, step: '0.01', aria: 'pH DI' })}</td><td>${inp(`malts.${i}.b`, 'num', { d: 0, aria: 'Buffer' })}</td>
       <td>${m.kind === 'acid' ? inp(`malts.${i}.acidPct`, 'num', { d: 1, aria: 'Lactic acid percent' }) : ''}</td>
       <td>${inp(`malts.${i}.subs`, 'text', { aria: 'Also sold as or substitutes', cls: 'subs' })}</td>
@@ -1432,7 +1425,7 @@ V.method = {
     </dl>
     <h3 style="margin-top:16px">Salt solve</h3>
       <div class="eq">c<sub>k</sub> = c<sub>k,0</sub> + Σ<sub>j</sub> φ<sub>kj</sub> w<sub>j</sub> / V<sub>tot</sub>,&nbsp; φ<sub>kj</sub> = 1000 ν<sub>kj</sub> M<sub>k</sub> / M<sub>j</sub></div>
-      <p>Minimise Σ<sub>k</sub> [(c<sub>k</sub> − c<sub>k</sub><sup>*</sup>) / max(c<sub>k</sub><sup>*</sup>, 10)]² over w ≥ 0, solved exactly by checking every subset of the allowed salts. c<sub>k</sub> [mg/L], w<sub>j</sub> [g], V<sub>tot</sub> [L], φ<sub>kj</sub> [mg/g], ν<sub>kj</sub> [mol/mol], M [g/mol].</p>
+      <p>Minimize Σ<sub>k</sub> [(c<sub>k</sub> − c<sub>k</sub><sup>*</sup>) / max(c<sub>k</sub><sup>*</sup>, 10)]² over w ≥ 0, solved exactly by checking every subset of the allowed salts. c<sub>k</sub> [mg/L], w<sub>j</sub> [g], V<sub>tot</sub> [L], φ<sub>kj</sub> [mg/g], ν<sub>kj</sub> [mol/mol], M [g/mol].</p>
       <div class="scroll"><table><thead><tr><th>Salt</th><th>φ [mg/g]</th></tr></thead><tbody>${C.SALTS.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="num">${Object.entries(s.phi).map(([k, v]) => `${IONLAB[k] || 'OH⁻'} ${r(v, 0)}`).join(', ')}</td></tr>`).join('')}</tbody></table></div>
     </section></div>
     <section class="card" style="margin-top:18px"><h2>Volumes and gravity</h2>
@@ -1445,7 +1438,7 @@ V.method = {
       <p class="soft">Volumes and gravity use US units internally for the gravity formula; the app stores everything in SI and converts for display.</p>
     </section>
     <section class="card" style="margin-top:18px"><h2>Style water guidance</h2>
-      <p>Ranges per style family for the finished brewing water (mash plus sparge), shown as shaded bands behind the Resulting water bars. They are flavour heuristics, not derivations: sulfate accentuates dry, firm hop bitterness; chloride accentuates malt body and roundness; Ca²⁺ of about 50 mg/L or more supports mash enzymes, clarity, oxalate removal and flocculation. "Use these targets" sets mid-range values that satisfy the SO₄²⁻:Cl⁻ range, with Mg²⁺ 5 and Na⁺ 10 mg/L. The family is taken from the style name unless chosen on the Recipe page.</p>
+      <p>Ranges per style family for the finished brewing water (mash plus sparge), shown as shaded bands behind the Resulting water bars. They are flavor heuristics, not derivations: sulfate accentuates dry, firm hop bitterness; chloride accentuates malt body and roundness; Ca²⁺ of about 50 mg/L or more supports mash enzymes, clarity, oxalate removal and flocculation. "Use these targets" sets mid-range values that satisfy the SO₄²⁻:Cl⁻ range, with Mg²⁺ 5 and Na⁺ 10 mg/L. The family is taken from the style name unless chosen on the Recipe page.</p>
       <div class="scroll"><table class="style"><thead><tr><th>Family</th><th>Examples</th><th class="n">Ca²⁺</th><th class="n">Cl⁻</th><th class="n">SO₄²⁻</th><th class="n">SO₄²⁻:Cl⁻</th><th class="n">Mash pH</th></tr></thead><tbody>
       ${Styles.FAMILIES.map(f => `<tr><td>${esc(f.name)}</td><td class="soft">${esc(f.examples)}</td>${['Ca', 'Cl', 'SO4'].map(k => `<td class="num">${f.r[k][0]}–${f.r[k][1]}</td>`).join('')}<td class="num">${f.r.ratio[0]}–${f.r.ratio[1]}</td><td class="num">${f.r.pH[0].toFixed(1)}–${f.r.pH[1].toFixed(1)}</td></tr>`).join('')}
       </tbody></table></div>
@@ -1476,7 +1469,7 @@ V.method = {
       <p class="soft">If the post-boil volume is missing, efficiency uses V<sub>ferm</sub> + V<sub>loss</sub> from Equipment instead.</p>
     </section></div>
     <section class="card" style="margin-top:18px"><h2>Sources and limits</h2>
-      <p>Malt pH<sub>i</sub><sup>0</sup> and b<sub>i</sub> defaults are colour-based estimates in the range of Kai Troester's titrations (<a href="https://braukaiser.com">braukaiser.com</a>); measured values for the actual malts are more accurate. Ion targets follow Palmer and Kaminski, <i>Water</i> (Brewers Publications, 2013) and common style ranges. Kolbach's factors 3.5 and 7 are empirical. The model treats the mash as closed to CO₂ and ignores temperature effects on pK; that is why every reading is taken on a cooled sample.</p>
+      <p>Malt pH<sub>i</sub><sup>0</sup> and b<sub>i</sub> defaults are color-based estimates in the range of Kai Troester's titrations (<a href="https://braukaiser.com">braukaiser.com</a>); measured values for the actual malts are more accurate. Ion targets follow Palmer and Kaminski, <i>Water</i> (Brewers Publications, 2013) and common style ranges. Kolbach's factors 3.5 and 7 are empirical. The model treats the mash as closed to CO₂ and ignores temperature effects on pK; that is why every reading is taken on a cooled sample.</p>
     </section>`;
   }
 };
@@ -1509,4 +1502,12 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 
 // ---------- Boot ----------
 load(); render();
+// Launch splash: name and purpose for about 1 s on each open. Tap skips it; never shown over the
+// install or Connect Drive screen.
+(() => {
+  const sp = $('#splash'); if (!sp) return;
+  const done = () => { if (!sp.isConnected) return; sp.classList.add('out'); setTimeout(() => sp.remove(), 300); };
+  if (welcomeMode()) { sp.remove(); return; }
+  sp.addEventListener('pointerdown', done); setTimeout(done, 1000);
+})();
 }

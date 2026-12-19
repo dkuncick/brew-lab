@@ -45,7 +45,7 @@
     return Math.max(0, Math.min(1, 1 - lossPerDay * Math.max(0, d)));
   };
 
-  // Starter extract / DME [g] for volume V [L] at gravity SG: 2.72715 g per gravity point per litre
+  // Starter extract / DME [g] for volume V [L] at gravity SG: 2.72715 g per gravity point per liter
   const dmeFor = (volL, sg) => Math.max(0, (sg - 1) * 1000 * volL * 2.72715);
 
   // Growth per gram of extract [B/g] at inoculation x [B/g] (Troester)

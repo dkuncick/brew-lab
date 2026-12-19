@@ -15,7 +15,7 @@
   const FOLDER = 'application/vnd.google-apps.folder';
   const S = g.Store;
 
-  const clientId = () => (S.getLocal('clientId', '') || g.BREWLAB_CONFIG?.googleClientId || '').trim();
+  const clientId = () => (g.BREWLAB_CONFIG?.googleClientId || '').trim();
 
   // ---------- Sign-in ----------
   let gis = null;
@@ -33,7 +33,7 @@
   function tokenValid() { const t = S.getLocal('token', null); return t && t.exp - 60000 > Date.now() ? t.access : null; }
   async function signIn() {
     const id = clientId();
-    if (!id) throw new Error('No Google client ID set. Add it under Settings.');
+    if (!id) throw new Error('No Google client ID in config.js.');
     await loadGis();
     return new Promise((res, rej) => {
       const tc = g.google.accounts.oauth2.initTokenClient({
@@ -45,7 +45,7 @@
           S.setLocal('linked', true);
           res(r.access_token);
         },
-        error_callback: e => rej(e?.type === 'popup_closed' ? Object.assign(new Error('Google sign-in cancelled.'), { cancelled: true }) : new Error(e?.type === 'popup_failed_to_open' ? 'The Google sign-in window was blocked; pop-ups for this site need to be allowed.' : (e?.message || 'Google sign-in failed.'))),
+        error_callback: e => rej(e?.type === 'popup_closed' ? Object.assign(new Error('Google sign-in canceled.'), { canceled: true }) : new Error(e?.type === 'popup_failed_to_open' ? 'The Google sign-in window was blocked; pop-ups for this site need to be allowed.' : (e?.message || 'Google sign-in failed.'))),
       });
       // Empty prompt: Google asks for consent only if this account has not granted access yet.
       tc.requestAccessToken({ prompt: '' });
@@ -128,7 +128,7 @@
     running = (async () => {
       await null; // let `running` be assigned before any early return clears it
       try {
-        if (!clientId()) { setStatus('off', 'Not connected to Drive'); if (interactive) throw new Error('No Google client ID set. Add it under Settings.'); return; }
+        if (!clientId()) { setStatus('off', 'Not connected to Drive'); if (interactive) throw new Error('No Google client ID in config.js.'); return; }
         if (!tokenValid()) {
           if (!interactive) { setStatus(S.getLocal('linked', false) ? 'signin' : 'off', S.getLocal('linked', false) ? 'Sign-in needed to sync' : 'Not connected to Drive'); return; }
           await signIn();
@@ -147,7 +147,7 @@
         if (interactive) { const u = await account(); if (u) S.setLocal('account', u); }
 
         // 2. What Drive has: tagged files, plus every JSON file in the two folders (search can lag
-        // behind new files, and a file without its tag is still recognised by name or content).
+        // behind new files, and a file without its tag is still recognized by name or content).
         const tagged = await list(`appProperties has { key='brewlab' and value='doc' } and trashed=false`);
         const inFolders = await list(`('${root}' in parents or '${bdir}' in parents) and mimeType='application/json' and trashed=false`);
         const seen = new Set(), files = [];
@@ -214,7 +214,7 @@
         setStatus('ok', 'Synced with Drive');
         if (changed.length || notes.length) S.emit({ type: 'remote', changed, notes });
       } catch (e) {
-        if (e?.cancelled) { const l = S.getLocal('linked', false); setStatus(l ? 'signin' : 'off', l ? 'Sign-in needed to sync' : 'Not connected to Drive'); }
+        if (e?.canceled) { const l = S.getLocal('linked', false); setStatus(l ? 'signin' : 'off', l ? 'Sign-in needed to sync' : 'Not connected to Drive'); }
         else if (e instanceof AuthError) setStatus('signin', 'Sign-in needed to sync');
         else if (!navigator.onLine || e instanceof TypeError) setStatus('offline', 'Offline: changes are kept on this device');
         else setStatus('error', e.message || 'Sync failed');

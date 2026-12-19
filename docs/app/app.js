@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -216,11 +216,11 @@ function load() {
 
 // ---------- Toast with undo ----------
 let toastT = null;
-function toast(msg, undo, label = 'Undo') {
+function toast(msg, undo, label = 'Undo', sticky = false) {
   const el = $('#toast');
   el.innerHTML = `<div class="toast" role="status"><span>${esc(msg)}</span>${undo ? `<button id="undo">${esc(label)}</button>` : ''}</div>`;
   if (undo) $('#undo').onclick = () => { undo(); el.innerHTML = ''; };
-  clearTimeout(toastT); toastT = setTimeout(() => el.innerHTML = '', 7000);
+  clearTimeout(toastT); if (!sticky) toastT = setTimeout(() => el.innerHTML = '', 7000);
 }
 
 // ---------- Calculation for the current batch ----------
@@ -1402,14 +1402,23 @@ V.method = {
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 addEventListener('appinstalled', () => { installEvt = null; ENV.standalone = true; toast('Brew lab installed'); render(); });
 $('#install').onclick = () => ACT.install();
+// Updates: a new worker installs in the background after any load. If it is ready within the first
+// seconds after opening (nothing typed, no timer running), it is applied at once, so a plain reload
+// brings the new version. Later, or mid-work, a banner stays until Reload is pressed.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  const bootAt = Date.now();
+  const busy = () => { const a = document.activeElement; return (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) || Object.values(cur()?.brewday?.timers || {}).some(t => t.pausedLeft == null && tLeft(t) > 0); };
+  const apply = w => w.postMessage('skipWaiting');
+  const offer = w => { if (Date.now() - bootAt < 15000 && !busy()) apply(w); else toast('New version of Brew lab available', () => apply(w), 'Reload', true); };
   navigator.serviceWorker.register('sw.js').then(reg => {
+    if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
     reg.addEventListener('updatefound', () => {
       const w = reg.installing;
-      w?.addEventListener('statechange', () => {
-        if (w.state === 'installed' && navigator.serviceWorker.controller) toast('New version of Brew lab available', () => { w.postMessage('skipWaiting'); }, 'Reload');
-      });
+      w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); });
     });
+    const check = () => reg.update().catch(() => { });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 60 * 60 * 1000);
   }).catch(() => { });
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });

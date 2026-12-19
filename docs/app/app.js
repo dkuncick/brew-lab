@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -165,7 +165,21 @@ function keepConflictCopy(key, data) {
   const n = structuredClone(data); n.id = uid(); n.name = `${data.name} (conflict copy ${localDate()})`;
   Store.put('batch:' + n.id, n);
 }
-// Sidebar status: one button that shows where the data is and does the next step.
+// Cloud icon for the data status: check = saved to Drive, arrows = syncing, ! = attention, slash = no Drive copy.
+const CLOUD = '<path d="M7 18h10.5a4.5 4.5 0 0 0 .6-8.96A6 6 0 0 0 6.4 8.2 5 5 0 0 0 7 18z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>';
+const CLOUD_MARK = {
+  ok: '<path d="M9.2 13.2l2 2 3.8-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  sync: '<path d="M9 12.5a3 3 0 0 1 5.2-1.6M15 13.5a3 3 0 0 1-5.2 1.6M14.6 9.6v1.6H13M9.4 16.4v-1.6H11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',
+  alert: '<path d="M12 10v3.2M12 15.6v.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  off: '<path d="M4 4l16 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+};
+function cloudIcon() {
+  const st = Drive.status.state, linked = Store.getLocal('linked', false);
+  const k = st === 'busy' ? 'sync' : linked && st === 'ok' ? 'ok' : linked && (st === 'signin' || st === 'error') ? 'alert' : 'off';
+  return `<svg class="cloud" viewBox="0 0 24 24" aria-hidden="true">${CLOUD}${CLOUD_MARK[k]}</svg>`;
+}
+const openDataCard = () => { go('settings'); setTimeout(() => $('#safetyCard')?.scrollIntoView({ block: 'start' }), 50); };
+// Sidebar status: cloud icon plus (on wide screens) the status text; opens Data and sync.
 function syncLabel() {
   const el = $('#sync'); if (!el) return;
   const st = Drive.status, lv = safetyLevel();
@@ -173,9 +187,8 @@ function syncLabel() {
   if (lv.id === 'synced' && st.state === 'ok' && st.last) t += ' ' + new Date(st.last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const act = { connect: 'Connect Google Drive', signin: 'Sign in', retry: 'Retry' }[lv.next];
   const tip = `${t}. ${lv.detail}${act ? ' ' + act + '.' : ''}${st.state === 'error' && st.msg ? ' (' + st.msg + ')' : ''}`;
-  el.innerHTML = `<button id="syncBtn" class="${lv.id}" title="${esc(tip)}" aria-label="${esc(tip)}" ${st.state === 'busy' ? 'disabled' : ''}><span class="sdot"></span><span class="lab">${esc(t)}${act ? `<b>${esc(act)}</b>` : ''}</span></button>`;
-  // Linked: sync now (signs in again if needed). Not linked: connect. No client ID: Settings.
-  $('#syncBtn').onclick = () => !Drive.clientId() || !S.loaded ? go('settings') : Store.getLocal('linked', false) ? runSync(true) : ACT.connect();
+  el.innerHTML = `<button id="syncBtn" class="${lv.id}" title="${esc(tip)}" aria-label="${esc(tip)}" ${st.state === 'busy' ? 'disabled' : ''}>${cloudIcon()}<span class="lab">${esc(t)}${act ? `<b>${esc(act)}</b>` : ''}</span></button>`;
+  $('#syncBtn').onclick = openDataCard;
 }
 let deferRender = false;
 Store.on(e => {
@@ -464,7 +477,7 @@ const ACT = {
       if (Drive.status.state === 'ok') {
         // Drive search can lag behind recent uploads: look again shortly after connecting.
         setTimeout(() => runSync(false), 30000); setTimeout(() => runSync(false), 120000);
-        const u = Store.getLocal('account', null), who = u?.emailAddress ? ` as ${u.emailAddress}` : '', n = Drive.status.pulled || 0, tot = Drive.status.remoteBatches || 0;
+        const u = Store.getLocal('account', null), who = u?.emailAddress ? ` as ${u.emailAddress}` : '', n = Drive.status.pulled || 0, tot = Store.keys().filter(k => k.startsWith('batch:') && Store.meta(k)?.fileId).length;
         toast(n ? `Connected${who}. ${n} batch${n > 1 ? 'es' : ''} restored from Google Drive.` : `Connected${who}. ${tot} batch${tot === 1 ? '' : 'es'} in Google Drive, all on this device.`);
       }
     } catch (e) { toast(e.message || 'Could not connect'); }
@@ -1232,7 +1245,7 @@ function dataCard() {
   const fromCfg = !!window.BREWLAB_CONFIG?.googleClientId && !Store.getLocal('clientId', '');
   const btn = { connect: 'Connect Google Drive', signin: 'Sign in to Google Drive', retry: 'Retry sync' }[lv.next];
   return `<section class="card" id="safetyCard"><h2>Data and sync</h2>
-    <p class="status ${lv.id}"><span class="sdot" aria-hidden="true"></span><b>${esc(lv.label)}</b></p>
+    <p class="status ${lv.id}">${cloudIcon()}<b>${esc(lv.label)}</b></p>
     <p class="soft">${esc(lv.detail)}${linked && st.last ? ` Last sync ${esc(new Date(st.last).toLocaleString())}.` : ''}${linked && Store.getLocal('account', null)?.emailAddress ? ` Google account: ${esc(Store.getLocal('account').emailAddress)}.` : ''}</p>
     ${!id ? '<p>Drive sync requires a Google OAuth client ID (advanced settings below).</p>' : ''}
     <div class="row">${btn ? `<button class="pri" data-act="connect">${btn}</button>` : linked ? '<button data-act="syncNow">Sync now</button>' : ''}${linked ? '<button class="ghost" data-act="disconnect">Disconnect</button>' : ''}</div>

@@ -55,47 +55,54 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
     await p.fill('#clientId', '123-abc.apps.googleusercontent.com'); await p.click('button:text-is("Save")');
     return p;
   }
+  // Sync from Settings → Data and sync (the sidebar cloud opens that card), then return to the page.
+  async function syncNow(p) {
+    const h = await p.evaluate(() => location.hash);
+    await p.click('#syncBtn'); await p.waitForTimeout(200);
+    await p.click('#safetyCard button.pri, #safetyCard [data-act="syncNow"]');
+    await p.waitForTimeout(600); await p.evaluate(h => { location.hash = h; }, h); await p.waitForTimeout(200);
+  }
   const A = await device('PC'), B = await device('phone');
   const names = p => p.evaluate(() => Object.values(JSON.parse(JSON.stringify(Store.keys().filter(k => k.startsWith('batch:')).map(k => Store.get(k).name)))));
   await A.goto(BASE + '#batches'); await A.click('text=Load example Altbier'); await A.waitForTimeout(600);
-  await A.goto(BASE + '#settings'); await A.click('text=Connect Google Drive'); await A.waitForTimeout(800);
+  await A.goto(BASE + '#settings'); await A.click('#safetyCard button.pri'); await A.waitForTimeout(800);
   console.log('Drive files after A connect:', Object.values(files).map(f => `${f.name}${f.trashed ? ' (trashed)' : ''}`));
   console.log('A label:', await A.textContent('#sync'), 'toast:', await A.textContent('#toast'));
-  await B.click('text=Connect Google Drive'); await B.waitForTimeout(800);
+  await B.click('#safetyCard button.pri'); await B.waitForTimeout(800);
   console.log('B batches after connect:', await names(B));
   // B renames
   await B.evaluate(() => location.hash = 'recipe'); await B.waitForTimeout(200);
   await B.fill('#f-b-name', 'Altbier No. 1'); await B.waitForTimeout(500);
-  await B.click('#syncBtn'); await B.waitForTimeout(800);
-  await A.click('#syncBtn'); await A.waitForTimeout(800);
+  await syncNow(B); await B.waitForTimeout(800);
+  await syncNow(A); await A.waitForTimeout(800);
   console.log('A batches after B rename:', await names(A), '| A hero:', await A.evaluate(() => document.querySelector('#curb b')?.textContent));
   console.log('Drive names:', Object.values(files).filter(f => !f.trashed).map(f => f.name));
   // conflict: both edit, B syncs first (B newer)
   await A.evaluate(() => location.hash = 'recipe'); await A.waitForTimeout(200);
   await A.fill('#f-b-style', 'Düsseldorf alt (A edit)'); await A.waitForTimeout(500);
   await B.fill('#f-b-style', 'Altbier (B edit)'); await B.waitForTimeout(500);
-  await B.click('#syncBtn'); await B.waitForTimeout(800);
-  await A.click('#syncBtn'); await A.waitForTimeout(1200);
+  await syncNow(B); await B.waitForTimeout(800);
+  await syncNow(A); await A.waitForTimeout(1200);
   console.log('A batches after conflict:', await names(A));
   console.log('A styles:', await A.evaluate(() => Store.keys().filter(k => k.startsWith('batch:')).map(k => Store.get(k).style)));
-  await B.click('#syncBtn'); await B.waitForTimeout(1000);
+  await syncNow(B); await B.waitForTimeout(1000);
   console.log('B batches after conflict sync:', await names(B));
   // delete on A
   await A.evaluate(() => location.hash = 'batches'); await A.waitForTimeout(200);
   await A.click('.bcard >> nth=0'); await A.waitForTimeout(200); await A.click('text=Delete this batch'); await A.waitForTimeout(600);
-  await A.click('#syncBtn'); await A.waitForTimeout(800);
-  await B.click('#syncBtn'); await B.waitForTimeout(800);
+  await syncNow(A); await A.waitForTimeout(800);
+  await syncNow(B); await B.waitForTimeout(800);
   console.log('after delete A:', await names(A), 'B:', await names(B));
   console.log('Drive:', Object.values(files).map(f => `${f.name}${f.trashed ? ' (trashed)' : ''}`));
   const csv = Object.values(files).find(f => f.name.endsWith('.csv') && !f.trashed); console.log('csv:', csv?.content);
   // Case seen in use: one existing Brew lab folder (found by its tag), a batch uploaded minutes earlier
   // that tag search does not return yet, and a wiped device that loads the example and then connects.
   await A.evaluate(() => location.hash = 'batches'); await A.click('text=New batch'); await A.waitForTimeout(300);
-  await A.fill('#f-b-name', 'Düsseldorf Alt No. 1'); await A.waitForTimeout(500); await A.click('#syncBtn'); await A.waitForTimeout(800);
+  await A.fill('#f-b-name', 'Düsseldorf Alt No. 1'); await A.waitForTimeout(500); await syncNow(A); await A.waitForTimeout(800);
   const alt = Object.values(files).find(f => f.name.includes('Düsseldorf Alt No. 1') && f.name.endsWith('.json')); LAGGING.add(alt.id);
   const W = await device('wiped Chrome');
   await W.goto(BASE + '#batches'); await W.click('text=Load example Altbier'); await W.waitForTimeout(600);
-  await W.click('#syncBtn'); await W.waitForTimeout(1200);
+  await syncNow(W); await W.waitForTimeout(1200);
   const wn = await names(W); console.log('W batches after connect:', wn);
   const roots0 = Object.values(files).filter(f => f.name === 'Brew lab' && !f.trashed).length;
   if (!wn.includes('Düsseldorf Alt No. 1') || !wn.includes('Altbier (example)') || roots0 !== 1) { console.error('LAGGING-DOC RESTORE FAILED'); process.exitCode = 1; }
@@ -104,7 +111,7 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   // Fresh device (storage wiped), Drive search not returning tags, one batch file without its tag:
   // connecting restores every batch and does not create a second "Brew lab" folder.
   await A.evaluate(() => location.hash = 'batches'); await A.click('text=New batch'); await A.waitForTimeout(300);
-  await A.fill('#f-b-name', 'Dunkel No. 1'); await A.waitForTimeout(500); await A.click('#syncBtn'); await A.waitForTimeout(800);
+  await A.fill('#f-b-name', 'Dunkel No. 1'); await A.waitForTimeout(500); await syncNow(A); await A.waitForTimeout(800);
   const untag = Object.values(files).find(f => f.name.includes('Dunkel No. 1') && f.name.endsWith('.json')); delete untag.appProperties;
   TAG_SEARCH_OFF = true;
   const C = await device('wiped PC');

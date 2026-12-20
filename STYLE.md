@@ -145,6 +145,7 @@ One owner per input. Elsewhere the value is shown read-only with a link to its o
 - Units always shown next to a value or in the column header.
 - Labels are nouns ("Pitch temperature (actual)"); buttons are verbs ("Record reading").
 - One-line subtitles; detail goes in folded sections or the Method page.
+- Every decision asked of the user states what it controls and offers a default: one line naming what the input changes, its default and when to change it. Where the app can decide sensibly, it decides and shows its choice (e.g. water targets follow the style family until edited).
 
 ## 8. Equations and references
 

@@ -132,6 +132,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .num{font-variant-numeric:tabular-nums}
 .big{font:700 var(--fs-headline)/1 "Barlow Condensed",sans-serif}
 .kpis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.kpis.top{margin:10px 0 14px;max-width:560px}.kpis.k3{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.kpis.k2{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.chead{display:none}
 .kpi{background:var(--bg);border-radius:10px;padding:12px}.kpi b{display:block;font:700 var(--fs-num)/1.05 "Barlow Condensed",sans-serif}.kpi span{font-size:var(--fs-small);color:var(--soft)}
 .hero{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:center;background:var(--malt);color:var(--onmalt);border-radius:16px;padding:22px 26px;margin-bottom:22px}
 .hero .soft,.hero label{color:var(--onmalt2)}
@@ -194,6 +196,17 @@ details{margin-top:12px}summary{cursor:pointer;font-weight:600;min-height:44px;d
  nav{flex-direction:row;overflow-x:auto;gap:2px}nav a{flex:none;padding:8px 12px}
 }
 @media(prefers-reduced-motion:no-preference){nav a,.bcard{transition:background .15s,border-color .15s}}
+@media(max-width:600px){
+.compact thead{display:none}.compact tr{display:grid;gap:6px 8px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+.compact td{display:block;padding:0;border:0;text-align:start}.compact td.cap::before{content:attr(data-l) " ";color:var(--soft)}.compact button.x{justify-self:end}
+.chead{display:grid;gap:0 8px;color:var(--soft);font-size:var(--fs-small);border-bottom:1px solid var(--line);padding-bottom:6px}
+.chops,.hops.compact tr{grid-template-columns:minmax(0,1fr) 86px 96px 44px}
+.hops.compact tr{grid-template-areas:"name amt time x" "alpha use ibu ibu"}
+.hops.compact td:nth-child(1){grid-area:name}.hops.compact td:nth-child(2){grid-area:alpha}.hops.compact td:nth-child(3){grid-area:amt}.hops.compact td:nth-child(4){grid-area:use}.hops.compact td:nth-child(5){grid-area:time}.hops.compact td:nth-child(6){grid-area:ibu;text-align:end;white-space:nowrap}.hops.compact td:nth-child(7){grid-area:x}
+.cst,.st.compact tr{grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 44px}
+.st.compact tr{grid-template-areas:"n vol sg x" "n air air air" "n dme inoc ." "n cells cells ."}
+.st.compact td:nth-child(1){grid-area:n;font-weight:700;align-self:start;padding-top:12px}.st.compact td:nth-child(2){grid-area:vol}.st.compact td:nth-child(3){grid-area:sg}.st.compact td:nth-child(4){grid-area:air}.st.compact td:nth-child(5){grid-area:dme}.st.compact td:nth-child(6){grid-area:inoc}.st.compact td:nth-child(7){grid-area:cells}.st.compact td:nth-child(8){grid-area:x}
+}
 @media(max-width:600px){table{font-size:var(--fs-small)}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>

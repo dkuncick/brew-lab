@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.13.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -685,7 +685,7 @@ V.water = {
         <label>Planned dose<span class="unit">${inp('b.water.acidPlan', 'num', { d: 1, ph: 'recommended' })}<span>mL</span></span></label></div>
       </details>`)}
     ${step(6, 'Weigh-out list', `<div id="weighOut"></div>`)}
-    <details class="card" style="margin-top:18px;background:var(--panel);border-radius:14px;padding:6px 18px 14px"><summary>Show the working</summary><div id="work"></div></details>`;
+    <details class="card" style="margin-top:18px;background:var(--panel);border-radius:14px;padding:6px 18px 14px"><summary>Method and equations</summary><p class="soft">Mash pH and acid model, eqs ${eqNo('bal')}–${eqNo('base')}. Nomenclature, assumptions and references: <a href="#method">Method and equations</a>.</p>${eqs('bal', 'zmalt', 'zw', 'ct', 'zsalt', 'zalk', 'za', 'dose', 'trim', 'base')}<h3>This batch</h3><div id="work"></div></details>`;
   },
   out() {
     const b = cur(), c = calc(b), w = b.water;
@@ -725,6 +725,7 @@ V.water = {
       $('#ratio').textContent = `In the mash: Ca²⁺ ${r(c.ionsM.Ca, 0)} mg/L.${fam ? ' Shaded: style range; mark: target.' : ''}`;
     }
     // 5. Acid
+    g.hidden = !c.ok;
     if (!c.ok) { g.innerHTML = ''; $('#ph-sum').innerHTML = ''; $('#acidOut').innerHTML = `<p class="soft">Requires a grain bill (step 3).</p>`; }
     else {
       const lo = 5.0, hi = 6.0, pos = x => Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100));
@@ -768,25 +769,24 @@ V.water = {
     const pre = [!c.family && !d.target ? 'style' : null, !c.ok ? 'grain bill' : null].filter(Boolean);
     if (pre.length) st.innerHTML = `<b>First: set ${pre.join(' and ')} on Recipe.</b> <a href="#recipe" style="margin-left:6px">Go to Recipe</a>`;
     else st.innerHTML = miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : `<b>✓ Water plan complete.</b> Weigh-out list in step 6.`;
-    if (!c.ok) { $('#work').innerHTML = ''; return; }
+    if (!c.ok) { $('#work').innerHTML = '<p class="soft">Requires a grain bill (step 3): the terms of the proton balance are evaluated at the predicted mash pH once malts are set on Recipe.</p>'; return; }
     // working
     const T = c.terms;
-    $('#work').innerHTML = `<p>Proton balance at the predicted pHₘ = ${r(c.pHp, 3)}. Positive Z means protons taken up [mEq].</p>
-      <div class="scroll"><table class="pm"><tbody>
-      <tr><td>Z<sub>malt</sub> = Σ mᵢ·bᵢ·(pHᵢ⁰ − pHₘ)</td><td>${r(T.Zmalt, 1)} mEq</td></tr>
-      <tr><td>Z<sub>acid malt</sub> = −n<sub>lac</sub>·f<sub>a</sub> (n<sub>lac</sub> = ${r(T.lacMmol, 1)} mmol)</td><td>${r(T.Zamalt, 1)} mEq</td></tr>
-      <tr><td>Z<sub>H₂O</sub> = V·C<sub>T</sub>·[q(pHₘ) − q(pH<sub>s</sub>)]</td><td>${r(T.Zh2o, 1)} mEq</td></tr>
-      <tr><td>Z<sub>salt</sub> = −V·([Ca²⁺]/3.5 + [Mg²⁺]/7)</td><td>${r(T.Zsalt, 1)} mEq</td></tr>
-      <tr><td>Z<sub>alk</sub> (baking soda, lime)</td><td>${r(T.Zalk, 1)} mEq</td></tr>
-      <tr><td>Z<sub>a</sub> = −n<sub>a</sub>·f<sub>a</sub>(pHₘ) (n<sub>a</sub> = ${r(c.planMmol, 1)} mmol)</td><td>${r(-c.planMmol * C.acidFrac(c.acid.kind, c.pHp), 1)} mEq</td></tr>
-      <tr><td>Mash water V</td><td>${r(c.v.mash, 2)} L</td></tr>
-      <tr><td>β = −∂(ΣZ)/∂pHₘ at target</td><td>${r(c.beta, 1)} mEq/pH</td></tr>
-      <tr><td>f<sub>a</sub> at target, ${esc(c.acid.name)}</td><td>${r(c.fa, 3)}</td></tr>
-      <tr><td>Acid strength</td><td>${r(c.acid.mmolPerUnit, 2)} mmol/mL</td></tr>
+    $('#work').innerHTML = `<p>Terms at the predicted pH<sub>m</sub> = ${r(c.pHp, 3)}; positive <i>Z</i> = protons taken up.</p>
+      <div class="scroll"><table class="pm"><thead><tr><th>Quantity</th><th class="n">Eq</th><th class="n">Value</th></tr></thead><tbody>
+      <tr><td><i>Z</i><sub>malt</sub></td><td class="n">${eqNo('zmalt')}</td><td class="n">${r(T.Zmalt, 1)} mEq</td></tr>
+      <tr><td><i>Z</i><sub>am</sub> (<i>n</i><sub>lac</sub> = ${r(T.lacMmol, 1)} mmol)</td><td class="n">${eqNo('za')}</td><td class="n">${r(T.Zamalt, 1)} mEq</td></tr>
+      <tr><td><i>Z</i><sub>w</sub></td><td class="n">${eqNo('zw')}</td><td class="n">${r(T.Zh2o, 1)} mEq</td></tr>
+      <tr><td><i>Z</i><sub>salt</sub></td><td class="n">${eqNo('zsalt')}</td><td class="n">${r(T.Zsalt, 1)} mEq</td></tr>
+      <tr><td><i>Z</i><sub>alk</sub></td><td class="n">${eqNo('zalk')}</td><td class="n">${r(T.Zalk, 1)} mEq</td></tr>
+      <tr><td><i>Z</i><sub>a</sub> (<i>n</i><sub>a</sub> = ${r(c.planMmol, 1)} mmol)</td><td class="n">${eqNo('za')}</td><td class="n">${r(-c.planMmol * C.acidFrac(c.acid.kind, c.pHp), 1)} mEq</td></tr>
+      <tr><td><i>V</i><sub>m</sub></td><td class="n">${eqNo('vtot')}</td><td class="n">${r(c.v.mash, 2)} L</td></tr>
+      <tr><td><i>β</i> at pH<sub>t</sub></td><td class="n">${eqNo('trim')}</td><td class="n">${r(c.beta, 1)} mEq pH<sup>−1</sup></td></tr>
+      <tr><td><i>f</i><sub>a</sub> at pH<sub>t</sub>, ${esc(c.acid.name)}</td><td class="n">${eqNo('dose')}</td><td class="n">${r(c.fa, 3)}</td></tr>
+      <tr><td>Acid strength</td><td class="n"></td><td class="n">${r(c.acid.mmolPerUnit, 2)} mmol mL<sup>−1</sup></td></tr>
       </tbody></table></div>
-      <h3 style="margin-top:12px">Per malt</h3><div class="scroll"><table class="pm"><thead><tr><th>Malt</th><th class="n">mᵢ [kg]</th><th class="n">bᵢ [mEq/(kg·pH)]</th><th class="n">pHᵢ⁰</th><th class="n">Zᵢ [mEq]</th></tr></thead><tbody>
-      ${b.grains.map(g => `<tr><td>${esc(g.name)}${g.src === 'est' ? ' <span class="soft">(estimate)</span>' : ''}</td><td>${r(g.kg, 3)}</td><td>${r(g.b, 0)}</td><td>${r(g.pHDI, 2)}</td><td>${r((+g.kg || 0) * (+g.b || 0) * ((+g.pHDI || 0) - c.pHp), 1)}</td></tr>`).join('')}</tbody></table></div>
-      <p class="soft">Full nomenclature and derivation on the Method page.</p>`;
+      <h3 style="margin-top:12px">Per malt (eq ${eqNo('zmalt')})</h3><div class="scroll"><table class="pm"><thead><tr><th>Malt</th><th class="n"><i>m</i><sub><i>i</i></sub> [kg]</th><th class="n"><i>b</i><sub><i>i</i></sub> [mEq kg<sup>−1</sup> pH<sup>−1</sup>]</th><th class="n">pH<sub><i>i</i></sub><sup>0</sup></th><th class="n"><i>Z</i><sub><i>i</i></sub> [mEq]</th></tr></thead><tbody>
+      ${b.grains.map(g => `<tr><td>${esc(g.name)}${g.src === 'est' ? ' <span class="soft">(estimate)</span>' : ''}</td><td>${r(g.kg, 3)}</td><td>${r(g.b, 0)}</td><td>${r(g.pHDI, 2)}</td><td>${r((+g.kg || 0) * (+g.b || 0) * ((+g.pHDI || 0) - c.pHp), 1)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 };
 
@@ -795,9 +795,9 @@ V.water.style = (b, c, d = {}) => {
   const f = c.family;
   if (!f) { el.innerHTML = `<p class="soft">No style family on the Recipe tab. Targets can also be set by hand under Edit targets.</p>`; return; }
   const ratio = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
-  const row = (lab, rg, v, why, d = 0) => { const ok = isFinite(v) ? v >= rg[0] - 1e-9 && v <= rg[1] + 1e-9 : null; return `<tr><td>${lab}</td><td class="num">${rg[0]}–${rg[1]}</td><td class="num ${ok == null ? '' : ok ? 'good' : 'bad'}">${isFinite(v) ? r(v, d) : '–'}</td><td class="soft">${esc(why)}</td></tr>`; };
+  const row = (lab, rg, v, why, d = 0) => { const ok = isFinite(v) ? v >= rg[0] - 1e-9 && v <= rg[1] + 1e-9 : null; return `<tr><td>${lab}</td><td class="n num">${rg[0]}–${rg[1]}</td><td class="n num ${ok == null ? '' : ok ? 'good' : 'bad'}">${isFinite(v) ? r(v, d) : '–'}</td><td class="soft txt">${esc(why)}</td></tr>`; };
   el.innerHTML = `<p><b>${esc(f.name)}</b> <span class="soft">(${esc(f.examples)})</span></p>
-    <div class="scroll"><table class="pm style"><thead><tr><th>Quantity</th><th>Range</th><th>Plan</th><th>Reason</th></tr></thead><tbody>
+    <div class="scroll"><table class="pm style"><thead><tr><th>Quantity</th><th class="n">Range</th><th class="n">Plan</th><th>Reason</th></tr></thead><tbody>
     ${row('Ca²⁺ [mg/L]', f.r.Ca, c.ionsT.Ca, f.why.Ca)}${row('Cl⁻ [mg/L]', f.r.Cl, c.ionsT.Cl, f.why.Cl)}${row('SO₄²⁻ [mg/L]', f.r.SO4, c.ionsT.SO4, f.why.SO4)}
     ${row('SO₄²⁻ : Cl⁻', f.r.ratio, ratio, f.why.ratio, 2)}${row('Mash pH', f.r.pH, c.ok ? c.pHp : NaN, f.why.pH, 2)}
     ${row('Mg²⁺ [mg/L]', Styles.CAPS.Mg, c.ionsT.Mg, Styles.CAPS_WHY.Mg)}${row('Na⁺ [mg/L]', Styles.CAPS.Na, c.ionsT.Na, Styles.CAPS_WHY.Na)}
@@ -869,7 +869,7 @@ V.notebook = {
     ];
     co.innerHTML = `<div class="scroll"><table class="pm"><thead><tr><th>Setting</th><th class="n">Current</th><th class="n">From this batch</th><th>Needs</th><th></th></tr></thead><tbody>
       ${rows.map(([k, lab, f, need]) => { const v = cal[k], ok = v != null && isFinite(v) && v >= 0;
-        return `<tr><td>${lab}</td><td class="n">${f(+S.eq[k])}</td><td class="n">${ok ? f(v) : '–'}</td><td class="soft">${need}</td><td>${ok && Math.abs(v - +S.eq[k]) > 1e-6 ? `<button data-act="applyCal" data-k="${k}" data-v="${+v.toFixed(4)}">Apply</button>` : ''}</td></tr>`; }).join('')}
+        return `<tr><td>${lab}</td><td class="n">${f(+S.eq[k])}</td><td class="n">${ok ? f(v) : '–'}</td><td class="soft txt">${need}</td><td>${ok && Math.abs(v - +S.eq[k]) > 1e-6 ? `<button data-act="applyCal" data-k="${k}" data-v="${+v.toFixed(4)}">Apply</button>` : ''}</td></tr>`; }).join('')}
       </tbody></table></div>`;
   }
 };
@@ -980,28 +980,29 @@ V.yeast = {
       <section class="card"><h2>Strain history</h2><div id="yhist"></div></section>
     </div>
     <details class="card" style="margin-top:18px;background:var(--panel);border-radius:14px;padding:6px 18px 14px"><summary>Method and equations</summary>
-      <div class="eq">N = r · V · P / 1000</div>
-      <div class="eq">P = −616.868 + 1111.14·SG − 630.272·SG² + 135.997·SG³</div>
-      <div class="eq">φ = max(0, 1 − k<sub>v</sub>·t),&nbsp; N<sub>0</sub> = n<sub>p</sub> · N<sub>p</sub> · φ</div>
-      <div class="eq">m<sub>DME</sub> = 2.727 · (SG<sub>s</sub> − 1)·1000 · V<sub>s</sub></div>
-      <div class="eq">x = N<sub>in</sub> / m<sub>DME</sub>,&nbsp; ΔN = g(x) · m<sub>DME</sub></div>
-      <div class="eq">g<sub>stir</sub>(x) = 1.4 for x &lt; 1.4;&nbsp; 2.33 − 0.67·x for 1.4 ≤ x ≤ 3.5;&nbsp; 0 above;&nbsp; g<sub>shake</sub> = 0.62;&nbsp; g<sub>none</sub> = 0.4 (x ≤ 3.5)</div>
-      <div class="eq">n<sub>sachet</sub> = ⌈D<sub>min</sub> · V / (100 · m<sub>sachet</sub>)⌉,&nbsp; AA = (OG − FG) / (OG − 1) · 100</div>
-      <dl class="nom">
-        <dt>N</dt><dd>cells required [10⁹ cells, B]</dd><dt>r</dt><dd>pitch rate [10⁶ cells/(mL·°P)]</dd><dt>V</dt><dd>wort volume into the fermenter [L]</dd>
-        <dt>P</dt><dd>original extract [°P]</dd><dt>SG</dt><dd>original specific gravity [–]</dd>
-        <dt>φ</dt><dd>viability [–]</dd><dt>k<sub>v</sub></dt><dd>viability loss, 0.007 [1/day]</dd><dt>t</dt><dd>days since manufacture or harvest [day]</dd>
-        <dt>n<sub>p</sub>, N<sub>p</sub></dt><dd>packs [–]; cells per pack at manufacture [B]</dd><dt>N<sub>0</sub>, N<sub>in</sub></dt><dd>viable cells pitched into the starter, into a step [B]</dd>
-        <dt>m<sub>DME</sub></dt><dd>dry malt extract in a starter step [g]</dd><dt>SG<sub>s</sub>, V<sub>s</sub></dt><dd>starter gravity [–]; starter volume [L]</dd>
-        <dt>x</dt><dd>inoculation [B/g extract]</dd><dt>g(x)</dt><dd>new cells per gram of extract [B/g]</dd><dt>ΔN</dt><dd>cells grown in a step [B]</dd>
-        <dt>D<sub>min</sub></dt><dd>minimum dry yeast dose [g/hL]</dd><dt>m<sub>sachet</sub></dt><dd>sachet mass [g]</dd><dt>AA</dt><dd>apparent attenuation [%]</dd><dt>OG, FG</dt><dd>original and final specific gravity [–]</dd>
-      </dl>
-      <p class="soft">Pitch rates and the 0.7 %/day viability loss follow Mr Malty and Brewer's Friend; growth per gram of extract follows K. Troester (braukaiser.com). Step times assumed: stir plate 24 h, shaken 36 h, no agitation 48 h. Results carry about ±15 % uncertainty.</p>
+      <p class="soft">Yeast model, eqs ${eqNo('cells')}–${eqNo('aa')}. Nomenclature, assumptions and references: <a href="#method">Method and equations</a>.</p>
+      ${eqs('cells', 'plato', 'viab', 'dme', 'grow', 'gx', 'dry', 'aa')}
+      <h3>This batch</h3><div id="ywork"></div>
     </details>`;
   },
   out() {
     const b = cur(), y = b.yeast, k = yeastCalc(b), el = $('#ykpi'); if (!el) return;
     const kp = (lab, v, cls = '') => `<div class="kpi"><b class="num ${cls}">${v}</b><span>${lab}</span></div>`;
+    const yw = $('#ywork');
+    if (yw) {
+      const y = b.yeast, row = (q, n, v) => `<tr><td>${q}</td><td class="n">${n ? eqNo(n) : ''}</td><td class="n">${v}</td></tr>`;
+      yw.innerHTML = !k.og ? '<p class="soft">Requires a grain bill on Recipe: cells required follow from the original gravity (eqs ' + eqNo('cells') + ', ' + eqNo('plato') + ').</p>'
+        : `<div class="scroll"><table class="pm"><thead><tr><th>Quantity</th><th class="n">Eq</th><th class="n">Value</th></tr></thead><tbody>
+        ${row('<i>P</i> (OG ' + r(k.og, 3) + ')', 'plato', r(k.P, 1) + ' °P')}
+        ${row('<i>r</i><sub>p</sub>', '', r(k.rate.r, 2) + ' × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>')}
+        ${row('<i>V</i><sub>f,L</sub>', '', r(k.volL, 1) + ' L')}
+        ${row('<i>N</i>', 'cells', r(k.need, 0) + ' × 10<sup>9</sup> cells')}
+        ${y.form === 'dry' ? row('<i>n</i><sub>sachet</sub>', 'dry', String(k.dry.n)) : row('<i>ϕ</i>', 'viab', r(k.viab, 2)) + row('<i>N</i><sub>0</sub>', 'viab', r(k.src, 0) + ' × 10<sup>9</sup> cells')}
+        ${(k.st?.steps || []).map((st, i) => row(`Step ${i + 1}: <i>m</i><sub>DME</sub>, <i>x</i>, Δ<i>N</i>`, 'grow', `${r(st.dme, 0)} g, ${r(st.inoc, 2)}, ${r(st.grow, 0)} × 10<sup>9</sup>`)).join('')}
+        ${row('Cells pitched', '', r(k.pitched, 0) + ' × 10<sup>9</sup> cells')}
+        ${row('Effective pitch rate', 'cells', k.eff ? r(k.eff, 2) + ' × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>' : '–')}
+        </tbody></table></div>`;
+    }
     const ok = k.need ? k.pitched >= k.need * 0.95 : null;
     el.innerHTML = kp('OG from recipe', k.og ? r(k.og, 3) : '–') + kp('Extract', k.P ? r(k.P, 1) + ' °P' : '–') + kp('Rate, 10⁶/(mL·°P)', r(k.rate.r, 2))
       + kp('Cells needed', k.need ? r(k.need, 0) + ' B' : '–') + kp('Cells pitched', r(k.pitched, 0) + ' B', ok == null ? '' : ok ? 'good' : 'bad') + kp('Effective rate', k.eff ? r(k.eff, 2) : '–');
@@ -1055,7 +1056,7 @@ V.yeast = {
         return { x, ko, fg, aa, lag };
       });
       const aas = rows.filter(q => isFinite(q.aa)).map(q => q.aa);
-      h.innerHTML = !name ? '<p class="soft">No strain selected.</p>' : `<div class="scroll"><table class="pm"><thead><tr><th>Batch</th><th>OG</th><th>FG</th><th>AA [%]</th><th>Pitch</th><th>Lag [h]</th></tr></thead><tbody>
+      h.innerHTML = !name ? '<p class="soft">No strain selected.</p>' : `<div class="scroll"><table class="pm"><thead><tr><th>Batch</th><th class="n">OG</th><th class="n">FG</th><th class="n">AA [%]</th><th class="n">Pitch</th><th class="n">Lag [h]</th></tr></thead><tbody>
         ${rows.map(q => `<tr><td>${esc(q.x.name)} <span class="soft">${esc(q.x.date)}</span></td><td>${q.ko ? r(q.ko, 3) : '–'}</td><td>${q.fg ? r(q.fg, 3) : '–'}</td><td>${isFinite(q.aa) ? r(q.aa, 0) : '–'}</td><td>${q.x.yeast.log.pitchC !== '' && q.x.yeast.log.pitchC != null ? esc(fmtU('temp', q.x.yeast.log.pitchC, 0)) : '–'}</td><td>${isFinite(q.lag) ? r(q.lag, 1) : '–'}</td></tr>`).join('')}
         </tbody></table></div><p class="soft" style="margin-top:8px">${aas.length ? `Mean apparent attenuation ${r(aas.reduce((a, v) => a + v, 0) / aas.length, 1)} % over ${aas.length} batch${aas.length > 1 ? 'es' : ''}.` : 'No completed batches with measured OG and FG yet.'} These values are kept for the per-strain attenuation fit.</p>`;
     }
@@ -1165,7 +1166,7 @@ V.sheet = {
         ${kv('Original gravity', c.ok ? r(c.grav.og, 3) : '–')}${kv('Pre-boil gravity', c.ok ? r(c.grav.pre, 3) : '–')}${kv('Pre-boil volume (hot)', fmtU('vol', c.v.preHot))}${kv('Post-boil volume (hot)', fmtU('vol', c.v.postHot))}${kv('Into fermenter', fmtU('vol', +b.batchL))}
         ${kv('Mash pH (target / predicted)', c.ok ? `${r(c.tgt, 2)} / ${r(c.pHp, 2)}` : '–')}${kv('Bitterness (Tinseth)', b.hops.length ? r(c.ibu.tinseth, 0) + ' IBU' : '–')}${kv('Color', c.ok ? r(c.grav.srm, 0) + ' SRM' : '–')}
       </tbody></table></section>
-      <section class="card"><h2>Water</h2><table class="pm"><thead><tr><th>Vessel</th><th>Volume</th><th>Additions</th></tr></thead><tbody>
+      <section class="card"><h2>Water</h2><table class="pm"><thead><tr><th>Vessel</th><th class="n">Volume</th><th>Additions</th></tr></thead><tbody>
         <tr><td>Mash (strike)</td><td class="num">${fmtU('vol', c.v.mash)}</td><td>${salts('mash')}${now ? `; ${esc(c.acid.name)} ${r(now, 1)} mL` : ''}</td></tr>
         <tr><td>Sparge</td><td class="num">${fmtU('vol', c.v.sparge)}</td><td>${salts('sparge')}</td></tr>
         <tr><td>Trim reserve</td><td></td><td>${now ? `${r(c.planMl - now, 1)} mL ${esc(c.acid.name)} at 10–15 min, if pH is high` : '–'}</td></tr>
@@ -1174,7 +1175,7 @@ V.sheet = {
         ${b.grains.map(g => kv(esc(g.name), fmtU('mass', +g.kg))).join('')}
         ${kv('Strike water temperature', c.ok ? fmtU('temp', c.strikeC, 0) : '–')}${kv('Mash temperature', fmtU('temp', +b.mash.tempC, 0))}${kv('Mash time', r(b.mash.min, 0) + ' min')}${kv('Sparge water temperature', fmtU('temp', +b.mash.spargeC, 0))}
       </tbody></table></section>
-      <section class="card"><h2>Boil, ${r(bm, 0)} min</h2><table class="pm"><thead><tr><th>Addition</th><th>Amount</th><th>When</th></tr></thead><tbody>
+      <section class="card"><h2>Boil, ${r(bm, 0)} min</h2><table class="pm"><thead><tr><th>Addition</th><th class="n">Amount</th><th>When</th></tr></thead><tbody>
         ${[...b.hops].sort((a, c2) => (+c2.min || 0) - (+a.min || 0)).map(h => `<tr><td>${esc(h.name || 'Hop')} ${h.alpha ? `<span class="soft">${r(h.alpha, 1)}% α</span>` : ''}</td><td class="num">${r(h.g, 0)} g</td><td>${hopWhen(h, bm)}</td></tr>`).join('') || '<tr><td class="soft" colspan="3">No hops.</td></tr>'}
         ${b.extras.filter(x => x.name).map(x => `<tr><td>${esc(x.name)}</td><td class="num">${esc(`${x.qty ?? ''} ${x.unit || ''}`.trim())}</td><td></td></tr>`).join('')}
       </tbody></table></section>
@@ -1481,85 +1482,200 @@ V.malts = {
 };
 
 // ----- Method -----
+// ----- Method and equations (ACS style: numbered equations, italic variables, upright units, numbered references) -----
+// One list of equations and references; the Method page, Water and Yeast all number from it.
+const EQ_LIST = [
+  // Volumes and gravity
+  ['vpost', '<i>V</i><sub>post</sub> = (<i>V</i><sub>f</sub> + <i>V</i><sub>k</sub>) / (1 − <i>s</i>)'],
+  ['vpre', '<i>V</i><sub>pre</sub> = <i>V</i><sub>post</sub> + <i>r</i><sub>b</sub><i>t</i><sub>b</sub>'],
+  ['vtot', '<i>V</i><sub>tot</sub> = <i>V</i><sub>pre</sub> + <i>a m</i><sub>g</sub> + <i>V</i><sub>d</sub>,&nbsp; <i>V</i><sub>m</sub> = <i>θ m</i><sub>g</sub>,&nbsp; <i>V</i><sub>sp</sub> = <i>V</i><sub>tot</sub> − <i>V</i><sub>m</sub>'],
+  ['og', 'OG = 1 + <i>η</i> Σ<sub><i>i</i></sub> <i>m</i><sub><i>i</i></sub><i>p</i><sub><i>i</i></sub> / [1000 (<i>V</i><sub>f</sub> + <i>V</i><sub>k</sub>)]'],
+  ['srm', 'SRM = 1.4922 MCU<sup>0.6859</sup>,&nbsp; MCU = Σ<sub><i>i</i></sub> <i>m</i><sub><i>i</i></sub><i>L</i><sub><i>i</i></sub> / <i>V</i><sub>f</sub>'],
+  // Bitterness
+  ['tin', 'IBU = Σ<sub><i>j</i></sub> <i>U</i><sub><i>j</i></sub><i>α</i><sub><i>j</i></sub><i>m</i><sub>h,<i>j</i></sub> · 1000 / <i>V</i><sub>pc</sub>'],
+  ['tinU', '<i>U</i><sub><i>j</i></sub> = 1.65 × 0.000125<sup>(<i>G</i><sub>b</sub> − 1)</sup> × (1 − e<sup>−0.04<i>t</i><sub><i>j</i></sub></sup>) / 4.15'],
+  ['rag', 'IBU = Σ<sub><i>j</i></sub> <i>U</i><sub><i>j</i></sub><i>α</i><sub><i>j</i></sub><i>m</i><sub>h,<i>j</i></sub> · 1000 / [<i>V</i><sub>pc</sub>(1 + GA)]'],
+  ['ragU', '<i>U</i><sub><i>j</i></sub> = 0.1811 + 0.1386 tanh[(<i>t</i><sub><i>j</i></sub> − 31.32) / 18.27],&nbsp; GA = max[0, (<i>G</i><sub>b</sub> − 1.050) / 0.2]'],
+  // Mash pH
+  ['bal', '<i>Z</i><sub>malt</sub> + <i>Z</i><sub>am</sub> + <i>Z</i><sub>w</sub> + <i>Z</i><sub>salt</sub> + <i>Z</i><sub>alk</sub> + <i>Z</i><sub>a</sub> = 0'],
+  ['zmalt', '<i>Z</i><sub>malt</sub> = Σ<sub><i>i</i></sub> <i>m</i><sub><i>i</i></sub><i>b</i><sub><i>i</i></sub>(pH<sub><i>i</i></sub><sup>0</sup> − pH<sub>m</sub>)'],
+  ['zw', '<i>Z</i><sub>w</sub> = <i>V</i><sub>m</sub><i>C</i><sub>T</sub>[<i>q</i>(pH<sub>m</sub>) − <i>q</i>(pH<sub>s</sub>)],&nbsp; <i>q</i> = −(<i>α</i><sub>1</sub> + 2<i>α</i><sub>2</sub>)'],
+  ['ct', '<i>C</i><sub>T</sub> = (<i>A</i> − [OH<sup>−</sup>] + [H<sup>+</sup>]) / (<i>α</i><sub>1</sub> + 2<i>α</i><sub>2</sub>) at pH<sub>s</sub>'],
+  ['zsalt', '<i>Z</i><sub>salt</sub> = −<i>V</i><sub>m</sub>([Ca<sup>2+</sup>] / 3.5 + [Mg<sup>2+</sup>] / 7)'],
+  ['zalk', '<i>Z</i><sub>alk</sub> = <i>n</i><sub>soda</sub>[1 + <i>q</i>(pH<sub>m</sub>)] + 2<i>n</i><sub>lime</sub>'],
+  ['za', '<i>Z</i><sub>a</sub> = −<i>n</i><sub>a</sub><i>f</i><sub>a</sub>(pH<sub>m</sub>),&nbsp; <i>Z</i><sub>am</sub> = −<i>n</i><sub>lac</sub><i>f</i><sub>lac</sub>(pH<sub>m</sub>)'],
+  ['dose', '<i>n</i><sub>a</sub> = <i>F</i>(pH<sub>t</sub>) / <i>f</i><sub>a</sub>(pH<sub>t</sub>),&nbsp; <i>F</i> = Σ<i>Z</i> without added acid'],
+  ['trim', 'Δ<i>n</i><sub>a</sub> = <i>β</i>(pH<sub>m,meas</sub> − pH<sub>t</sub>) / <i>f</i><sub>a</sub>,&nbsp; <i>β</i> = −∂<i>F</i>/∂pH<sub>m</sub>'],
+  ['base', '<i>n</i><sub>soda</sub> = −<i>F</i> / [1 + <i>q</i>(pH<sub>t</sub>)],&nbsp; <i>n</i><sub>lime</sub> = −<i>F</i> / (2 − 2/3.5)'],
+  // Salts
+  ['ion', '<i>c</i><sub><i>k</i></sub> = <i>c</i><sub><i>k</i>,0</sub> + Σ<sub><i>l</i></sub> <i>φ</i><sub><i>kl</i></sub><i>w</i><sub><i>l</i></sub> / <i>V</i><sub>tot</sub>,&nbsp; <i>φ</i><sub><i>kl</i></sub> = 1000 <i>ν</i><sub><i>kl</i></sub><i>M</i><sub><i>k</i></sub> / <i>M</i><sub><i>l</i></sub>'],
+  ['lsq', 'min<sub><i>w</i> ≥ 0</sub> Σ<sub><i>k</i></sub> [(<i>c</i><sub><i>k</i></sub> − <i>c</i><sub><i>k</i></sub><sup>*</sup>) / max(<i>c</i><sub><i>k</i></sub><sup>*</sup>, 10)]<sup>2</sup>'],
+  // Strike water and calibration
+  ['strike', '<i>T</i><sub>s</sub> = (0.2 / <i>θ</i><sub>q</sub>)(<i>T</i><sub>m</sub> − <i>T</i><sub>g</sub>) + <i>T</i><sub>m</sub> + Δ<i>T</i><sub>tun</sub>'],
+  ['eff', '<i>η</i> = (OG − 1) · 1000 <i>V</i><sub>pc</sub> / Σ<sub><i>i</i></sub> <i>m</i><sub><i>i</i></sub><i>p</i><sub><i>i</i></sub>,&nbsp; <i>V</i><sub>pc</sub> = <i>V</i><sub>post,hot</sub>(1 − <i>s</i>)'],
+  ['boil', '<i>r</i><sub>b</sub> = (<i>V</i><sub>pre,hot</sub> − <i>V</i><sub>post,hot</sub>) / <i>t</i><sub>b</sub>,&nbsp; <i>V</i><sub>k</sub> = <i>V</i><sub>post,hot</sub>(1 − <i>s</i>) − <i>V</i><sub>f</sub>'],
+  // Yeast
+  ['cells', '<i>N</i> = <i>r</i><sub>p</sub><i>V</i><sub>f,L</sub><i>P</i>'],
+  ['plato', '<i>P</i> = −616.868 + 1111.14 SG − 630.272 SG<sup>2</sup> + 135.997 SG<sup>3</sup>'],
+  ['viab', '<i>ϕ</i> = max(0, 1 − <i>k</i><sub>v</sub><i>t</i><sub>a</sub>),&nbsp; <i>N</i><sub>0</sub> = <i>n</i><sub>p</sub><i>N</i><sub>p</sub><i>ϕ</i>&nbsp; (liquid),&nbsp; <i>N</i><sub>0</sub> = <i>V</i><sub>sl</sub><i>c</i><sub>sl</sub><i>ϕ</i><sub>h</sub><i>ϕ</i>&nbsp; (slurry)'],
+  ['dme', '<i>m</i><sub>DME</sub> = 2.727 (SG<sub>s</sub> − 1) · 1000 <i>V</i><sub>s</sub>'],
+  ['grow', '<i>x</i> = <i>N</i><sub>in</sub> / <i>m</i><sub>DME</sub>,&nbsp; Δ<i>N</i> = <i>g</i>(<i>x</i>) <i>m</i><sub>DME</sub>'],
+  ['gx', '<i>g</i><sub>stir</sub> = 1.4 (<i>x</i> &lt; 1.4); 2.33 − 0.67<i>x</i> (1.4 ≤ <i>x</i> ≤ 3.5);&nbsp; <i>g</i><sub>shake</sub> = 0.62;&nbsp; <i>g</i><sub>none</sub> = 0.4;&nbsp; <i>g</i> = 0 (<i>x</i> &gt; 3.5)'],
+  ['dry', '<i>n</i><sub>sachet</sub> = ⌈<i>D</i><sub>min</sub><i>V</i><sub>f,L</sub> / (100 <i>m</i><sub>sachet</sub>)⌉'],
+  ['aa', 'AA = 100 (OG − FG) / (OG − 1)'],
+];
+const EQ = Object.fromEntries(EQ_LIST.map(([k, h], i) => [k, { n: i + 1, h }]));
+const eqn = k => `<div class="eq"><span>${EQ[k].h}</span><span class="eqn">(${EQ[k].n})</span></div>`;
+const eqs = (...ks) => ks.map(eqn).join('');
+const eqNo = k => EQ[k].n;
+
+// References, ACS style. Web sources carry the access date of the check.
+const REF_LIST = [
+  ['palmerWater', 'Palmer, J.; Kaminski, C. <i>Water: A Comprehensive Guide for Brewers</i>; Brewers Publications: Boulder, CO, 2013.'],
+  ['kolbach', 'Kolbach, P. Der Einfluss des Brauwassers auf das pH von Würze und Bier. <i>Monatsschrift für Brauerei</i> (Wissenschaftliche Beilage) <b>1953</b>, <i>6</i> (5).'],
+  ['delange', 'deLange, A. J. Alkalinity, Hardness, Residual Alkalinity and Malt Phosphate: Factors in the Establishment of Mash pH. <i>Cerevisia</i> <b>2004</b>, <i>29</i> (4).'],
+  ['troesterPH', 'Troester, K. The Effect of Brewing Water and Grist Composition on the pH of the Mash. braukaiser.com. http://braukaiser.com/documents/effect_of_water_and_grist_on_mash_pH.pdf (accessed 2026-12-20).'],
+  ['crc', 'Lide, D. R., Ed. <i>CRC Handbook of Chemistry and Physics</i>, 84th ed.; CRC Press: Boca Raton, FL, 2003.'],
+  ['palmerHTB', 'Palmer, J. J. <i>How to Brew</i>, 4th ed.; Brewers Publications: Boulder, CO, 2017.'],
+  ['rager', 'Rager, J. Calculating Hop Bitterness in Beer. <i>Zymurgy</i> (Special Issue) <b>1990</b>, 53–54.'],
+  ['tinseth', 'Tinseth, G. Glenn’s Hop Utilization Numbers. https://realbeer.com/hops/research.html (accessed 2026-12-20).'],
+  ['morey', 'Morey, D. A. Approximation of beer color from malt color units, as reposted in: Linton, M. Dan Morey on Beer Color Estimation. Brush Valley Brewer, Dec 8, 2009. https://brushvalleybrewer.marklinton.net/2009/12/08/dan-morey-on-beer-color-estimation/ (accessed 2026-12-20).'],
+  ['whiteZ', 'White, C.; Zainasheff, J. <i>Yeast: The Practical Guide to Beer Fermentation</i>; Brewers Publications: Boulder, CO, 2010.'],
+  ['bfPitch', 'Brewer’s Friend. Yeast Pitch Rates Explained. Nov 7, 2012. https://www.brewersfriend.com/2012/11/07/yeast-pitch-rates-explained (accessed 2026-12-20).'],
+  ['troesterGrow', 'Troester, K. Estimating Yeast Growth. braukaiser.com, Nov 3, 2012. http://braukaiser.com/blog/blog/2012/11/03/estimating-yeast-growth/ (accessed 2026-12-20).'],
+  ['troesterNHC', 'Troester, K. Step Up Your Starter. Presented at the National Homebrewers Conference, 2013. http://braukaiser.com/documents/Troester_NHC_2013_Step_Up_Your_Starter.pdf (accessed 2026-12-20).'],
+];
+const REF = Object.fromEntries(REF_LIST.map(([k], i) => [k, i + 1]));
+const cite = (...ks) => `<sup>${ks.map(k => REF[k]).sort((a, b) => a - b).join(',')}</sup>`;
+
+// Nomenclature: symbol, definition, unit
+const NOM = [
+  ['<i>A</i>', 'source water alkalinity (ppm as CaCO<sub>3</sub> ÷ 50.04)', 'mEq L<sup>−1</sup>'],
+  ['<i>a</i>', 'grain absorption', 'gal lb<sup>−1</sup>'],
+  ['AA', 'apparent attenuation', '%'],
+  ['<i>b</i><sub><i>i</i></sub>', 'buffering capacity of malt <i>i</i>', 'mEq kg<sup>−1</sup> pH<sup>−1</sup>'],
+  ['<i>C</i><sub>T</sub>', 'total carbonate', 'mmol L<sup>−1</sup>'],
+  ['<i>c</i><sub><i>k</i></sub>, <i>c</i><sub><i>k</i>,0</sub>, <i>c</i><sub><i>k</i></sub><sup>*</sup>', 'concentration of ion <i>k</i>: resulting, source, target', 'mg L<sup>−1</sup>'],
+  ['<i>c</i><sub>sl</sub>', 'slurry cell concentration', '10<sup>9</sup> cells mL<sup>−1</sup>'],
+  ['[Ca<sup>2+</sup>], [Mg<sup>2+</sup>]', 'mash-water concentrations', 'mEq L<sup>−1</sup>'],
+  ['<i>D</i><sub>min</sub>', 'minimum dry yeast dose', 'g hL<sup>−1</sup>'],
+  ['<i>F</i>', 'proton balance without added acid', 'mEq'],
+  ['<i>f</i><sub>a</sub>, <i>f</i><sub>lac</sub>', 'protons released per mole of added acid, of lactic acid, at the given pH', '–'],
+  ['<i>G</i><sub>b</sub>', 'boil gravity, mean of pre-boil gravity and OG', '–'],
+  ['<i>g</i>(<i>x</i>)', 'cells grown per gram of extract', '10<sup>9</sup> cells g<sup>−1</sup>'],
+  ['GA', 'Rager gravity adjustment', '–'],
+  ['IBU', 'bitterness', 'mg L<sup>−1</sup> iso-α-acids'],
+  ['<i>k</i><sub>v</sub>', 'viability loss rate, 0.007', 'd<sup>−1</sup>'],
+  ['<i>L</i><sub><i>i</i></sub>', 'color of malt <i>i</i>', '°L'],
+  ['MCU', 'malt color units', '°L lb gal<sup>−1</sup>'],
+  ['<i>M</i><sub><i>k</i></sub>, <i>M</i><sub><i>l</i></sub>', 'molar mass of ion <i>k</i>, of salt <i>l</i>', 'g mol<sup>−1</sup>'],
+  ['<i>m</i><sub><i>i</i></sub>', `mass of malt <i>i</i> (kg in eq ${eqNo('zmalt')}; lb in eqs ${eqNo('og')}, ${eqNo('srm')}, ${eqNo('eff')})`, 'kg or lb'],
+  ['<i>m</i><sub>g</sub>', 'grist mass', 'lb'],
+  ['<i>m</i><sub>h,<i>j</i></sub>', 'mass of hop addition <i>j</i>', 'g'],
+  ['<i>m</i><sub>DME</sub>', 'dry malt extract in a starter step', 'g'],
+  ['<i>m</i><sub>sachet</sub>', 'dry yeast sachet mass', 'g'],
+  ['<i>N</i>', 'cells required', '10<sup>9</sup> cells'],
+  ['<i>N</i><sub>0</sub>, <i>N</i><sub>in</sub>, Δ<i>N</i>', 'viable cells at pitch into the starter, into a step; cells grown in a step', '10<sup>9</sup> cells'],
+  ['<i>N</i><sub>p</sub>, <i>n</i><sub>p</sub>', 'cells per pack at manufacture; number of packs', '10<sup>9</sup> cells; –'],
+  ['<i>n</i><sub>a</sub>, <i>n</i><sub>lac</sub>', 'added acid; lactic acid in acidulated malt (<i>m w</i><sub>lac</sub> / 90.08 g mol<sup>−1</sup>)', 'mmol'],
+  ['<i>n</i><sub>soda</sub>, <i>n</i><sub>lime</sub>', 'NaHCO<sub>3</sub> and Ca(OH)<sub>2</sub> in the mash', 'mmol'],
+  ['<i>n</i><sub>sachet</sub>', 'number of dry yeast sachets', '–'],
+  ['OG, FG, SG', 'original, final, specific gravity', '–'],
+  ['<i>P</i>', 'extract', '°P'],
+  ['pH<sub>m</sub>, pH<sub>t</sub>, pH<sub>s</sub>', 'mash pH at 25 °C, target mash pH, source water pH', '–'],
+  ['pH<sub><i>i</i></sub><sup>0</sup>', 'distilled-water mash pH of malt <i>i</i>', '–'],
+  ['<i>p</i><sub><i>i</i></sub>', 'extract potential of malt <i>i</i>', 'points gal lb<sup>−1</sup>'],
+  ['<i>q</i>', 'charge per mole of carbonate', 'eq mol<sup>−1</sup>'],
+  ['<i>r</i><sub>b</sub>, <i>t</i><sub>b</sub>', 'boil-off rate, boil time', 'gal h<sup>−1</sup>, h'],
+  ['<i>r</i><sub>p</sub>', 'pitch rate', '10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>'],
+  ['<i>s</i>', 'cooling shrinkage', '–'],
+  ['SRM', 'beer color', 'SRM'],
+  ['<i>T</i><sub>s</sub>, <i>T</i><sub>m</sub>, <i>T</i><sub>g</sub>', 'strike water, target mash, grain temperature', '°F'],
+  ['Δ<i>T</i><sub>tun</sub>', 'mash tun allowance (Equipment)', '°F'],
+  ['<i>t</i><sub>a</sub>', 'age since manufacture or harvest', 'd'],
+  ['<i>t</i><sub><i>j</i></sub>', 'boil time of hop addition <i>j</i>', 'min'],
+  ['<i>U</i><sub><i>j</i></sub>', 'utilization of hop addition <i>j</i>', '–'],
+  ['<i>V</i><sub>f</sub>, <i>V</i><sub>f,L</sub>', 'volume into the fermenter', 'gal; L'],
+  ['<i>V</i><sub>k</sub>, <i>V</i><sub>d</sub>', 'kettle loss, mash tun dead space', 'gal'],
+  ['<i>V</i><sub>pre</sub>, <i>V</i><sub>post</sub>', 'pre-boil and post-boil volume (hot)', 'gal'],
+  ['<i>V</i><sub>pc</sub>', `post-boil volume, cooled (gal in eq ${eqNo('eff')}; L in eqs ${eqNo('tin')}, ${eqNo('rag')})`, 'gal or L'],
+  ['<i>V</i><sub>tot</sub>, <i>V</i><sub>m</sub>, <i>V</i><sub>sp</sub>', `total, mash and sparge water (gal in eq ${eqNo('vtot')}; L in eqs ${eqNo('zw')}, ${eqNo('zsalt')}, ${eqNo('ion')})`, 'gal or L'],
+  ['<i>V</i><sub>s</sub>, <i>V</i><sub>sl</sub>', 'starter volume; slurry volume', 'L; mL'],
+  ['<i>w</i><sub><i>l</i></sub>', 'mass of salt <i>l</i>', 'g'],
+  ['<i>w</i><sub>lac</sub>', 'lactic acid mass fraction of acidulated malt', '–'],
+  ['<i>x</i>', 'inoculation', '10<sup>9</sup> cells g<sup>−1</sup>'],
+  ['<i>Z</i><sub><i>j</i></sub>', 'protons taken up by component <i>j</i> (+ = taken up)', 'mEq'],
+  ['<i>α</i><sub><i>j</i></sub>', 'α-acid mass fraction of hop addition <i>j</i>', '–'],
+  ['<i>α</i><sub>1</sub>, <i>α</i><sub>2</sub>', 'fractions of <i>C</i><sub>T</sub> as HCO<sub>3</sub><sup>−</sup> and CO<sub>3</sub><sup>2−</sup>', '–'],
+  ['<i>β</i>', 'mash buffer capacity', 'mEq pH<sup>−1</sup>'],
+  ['<i>η</i>', 'brewhouse efficiency', '–'],
+  ['<i>θ</i>, <i>θ</i><sub>q</sub>', 'mash thickness', 'gal lb<sup>−1</sup>; qt lb<sup>−1</sup>'],
+  ['<i>ν</i><sub><i>kl</i></sub>', 'moles of ion <i>k</i> per mole of salt <i>l</i>', 'mol mol<sup>−1</sup>'],
+  ['<i>ϕ</i>, <i>ϕ</i><sub>h</sub>', 'viability at pitch; viability at harvest', '–'],
+  ['<i>φ</i><sub><i>kl</i></sub>', 'mass of ion <i>k</i> per gram of salt <i>l</i>', 'mg g<sup>−1</sup>'],
+];
+
+const ASSUMPTIONS = [
+  `Mash pH refers to a sample cooled to 25 °C. Temperature effects on dissociation constants are neglected.`,
+  `The mash is closed to CO<sub>2</sub> exchange. Carbonate constants: p<i>K</i><sub>1</sub> = 6.35, p<i>K</i><sub>2</sub> = 10.33 at 25 °C.${cite('crc')}`,
+  `Each malt buffers linearly about its distilled-water mash pH (eq ${eqNo('zmalt')}). Default pH<sub><i>i</i></sub><sup>0</sup> and <i>b</i><sub><i>i</i></sub> are color-based estimates within the range of published titrations;${cite('troesterPH')} measured values replace them.`,
+  `Ca<sup>2+</sup> and Mg<sup>2+</sup> act through the empirical Kolbach factors 3.5 and 7 (eq ${eqNo('zsalt')}).${cite('kolbach', 'delange')}`,
+  `Acid dissociation: lactic acid p<i>K</i><sub>a</sub> 3.86; phosphoric acid p<i>K</i><sub>a</sub> 2.15, 7.20, 12.35. Tabulated values differ by at most 0.03.${cite('crc')}`,
+  `Ion concentrations from salts assume complete dissolution in the total water (eq ${eqNo('ion')}).`,
+  `Gravity and volume relations (eqs ${eqNo('vpost')}–${eqNo('srm')}, ${eqNo('eff')}, ${eqNo('boil')}) use US customary units internally; stored values are SI and converted for display.`,
+  `Grain heat capacity is taken as 0.2 qt of water per lb of grain (eq ${eqNo('strike')}), equivalent to the mass-ratio form 0.4/<i>R</i>.${cite('palmerHTB')}`,
+  `Eq ${eqNo('ragU')} is a continuous fit to Rager’s tabulated utilization.${cite('rager')} Whirlpool and dry-hop additions contribute no IBU; first-wort additions count as the full boil.`,
+  `Eq ${eqNo('plato')} is an empirical cubic fit to tabulated SG–°P data in common use; its primary source has not been traced.`,
+  `Pitch rates: 0.35 (manufacturer minimum, fresh ale yeast), 0.75 (ale), 1.0 (ale, OG ≥ 1.060), 1.5 (lager), 2.0 (lager, OG ≥ 1.060) × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>.${cite('whiteZ', 'bfPitch')}`,
+  `Liquid yeast: 100 × 10<sup>9</sup> cells per pack at manufacture, viability falling linearly by 0.7 % per day.${cite('bfPitch')} Dry yeast: 10 × 10<sup>9</sup> cells g<sup>−1</sup>, dose range from the producer’s data sheet. Slurry: 1 × 10<sup>9</sup> cells mL<sup>−1</sup> unless entered.`,
+  `Starter growth follows Troester’s data (eqs ${eqNo('grow')}–${eqNo('gx')});${cite('troesterGrow', 'troesterNHC')} step times 24 h (stir plate), 36 h (shaken), 48 h (no agitation); results carry about ±15 %. Dry malt extract potential 44 points gal lb<sup>−1</sup>, giving 2.727 g per gravity point per liter (eq ${eqNo('dme')}).`,
+  `Style water ranges are flavor heuristics, not derivations.${cite('palmerWater')}`,
+];
+
 V.method = {
   html() {
-    return `<div class="head"><h1>Method and equations</h1></div>
-    <div class="g2">
-    <section class="card"><h2>Mash pH: proton balance</h2>
-      <p>Each component takes up or releases protons as it moves from its reference state to the mash pH. The mash settles where the sum is zero.</p>
-      <div class="eq">Z<sub>malt</sub> + Z<sub>acid malt</sub> + Z<sub>H₂O</sub> + Z<sub>salt</sub> + Z<sub>alk</sub> + Z<sub>a</sub> = 0</div>
-      <div class="eq">Z<sub>malt</sub> = Σ<sub>i</sub> m<sub>i</sub> b<sub>i</sub> (pH<sub>i</sub><sup>0</sup> − pH<sub>m</sub>)</div>
-      <div class="eq">Z<sub>H₂O</sub> = V C<sub>T</sub> [q(pH<sub>m</sub>) − q(pH<sub>s</sub>)],&nbsp; q = −(α<sub>1</sub> + 2α<sub>2</sub>)</div>
-      <div class="eq">C<sub>T</sub> = (Alk − [OH⁻] + [H⁺]) / (α<sub>1</sub> + 2α<sub>2</sub>) at pH<sub>s</sub></div>
-      <div class="eq">Z<sub>salt</sub> = −V ([Ca²⁺]/3.5 + [Mg²⁺]/7)</div>
-      <div class="eq">Z<sub>alk</sub> = n<sub>soda</sub> [1 + q(pH<sub>m</sub>)] + 2 n<sub>lime</sub></div>
-      <div class="eq">Z<sub>a</sub> = −n<sub>a</sub> f<sub>a</sub>(pH<sub>m</sub>),&nbsp; Z<sub>acid malt</sub> = −n<sub>lac</sub> f<sub>lac</sub>(pH<sub>m</sub>)</div>
-      <p>Solved for pH<sub>m</sub> by bisection on [3, 8]; every term is monotonic in pH<sub>m</sub>.</p>
+    const nomRows = NOM.map(([s, d, u]) => `<tr><td class="sym">${s}</td><td>${d}</td><td class="nw">${u}</td></tr>`).join('');
+    return `<div class="head"><div><h1>Method and equations</h1><p class="soft" style="margin:6px 0 0">Models, assumptions and sources behind every calculated value. Equation numbers match the sections on the Water and Yeast pages.</p></div></div>
+    <div class="paper">
+    <section class="card"><h2>1. Volumes and gravity</h2>
+      <p>Water volumes follow from the volume into the fermenter, the losses and the boil-off; original gravity from the extract potential of the grist and the brewhouse efficiency;${cite('palmerHTB')} color from malt color units by Morey’s power law.${cite('morey')}</p>
+      ${eqs('vpost', 'vpre', 'vtot', 'og', 'srm')}
+    </section>
+    <section class="card"><h2>2. Bitterness</h2>
+      <p>The app reports Tinseth (eqs ${eqNo('tin')}, ${eqNo('tinU')}).${cite('tinseth')} Rager (eqs ${eqNo('rag')}, ${eqNo('ragU')})${cite('rager')} reads higher for the same hops, mainly at short boil times and low gravity, and is shown for comparison with older recipes.</p>
+      ${eqs('tin', 'tinU', 'rag', 'ragU')}
+    </section>
+    <section class="card"><h2>3. Mash pH: proton balance</h2>
+      <p>Each component takes up or releases protons as it moves from its reference state to the mash pH; the mash settles where the sum is zero (eq ${eqNo('bal')}).${cite('troesterPH', 'delange')} Eq ${eqNo('bal')} is solved for pH<sub>m</sub> by bisection on [3, 8]; every term is monotonic in pH<sub>m</sub>.</p>
+      ${eqs('bal', 'zmalt', 'zw', 'ct', 'zsalt', 'zalk', 'za')}
       <h3>Acid dose and trim</h3>
-      <div class="eq">n<sub>a</sub> = F(pH<sub>t</sub>) / f<sub>a</sub>(pH<sub>t</sub>),&nbsp; F = ΣZ without added acid</div>
-      <div class="eq">Δn<sub>a</sub> = β (pH<sub>m,meas</sub> − pH<sub>t</sub>) / f<sub>a</sub>,&nbsp; β = −∂F/∂pH<sub>m</sub></div>
-      <p>If F(pH<sub>t</sub>) &lt; 0 the mash is too acidic: baking soda n = −F / [1 + q(pH<sub>t</sub>)], or slaked lime n = −F / (2 − 2/3.5), since lime's own Ca²⁺ acts through Z<sub>salt</sub>.</p>
+      <p>The planned dose brings the balance to the target pH (eq ${eqNo('dose')}); a measured mash pH gives the trim through the buffer capacity (eq ${eqNo('trim')}). If <i>F</i>(pH<sub>t</sub>) &lt; 0 the mash is too acidic and a base is proposed instead (eq ${eqNo('base')}); the Ca<sup>2+</sup> from lime acts through <i>Z</i><sub>salt</sub>.</p>
+      ${eqs('dose', 'trim', 'base')}
     </section>
-    <section class="card"><h2>Nomenclature</h2><dl class="nom">
-      <dt>pH<sub>m</sub></dt><dd>mash pH at 25 °C [–]</dd><dt>pH<sub>t</sub></dt><dd>target mash pH [–]</dd>
-      <dt>Z<sub>j</sub></dt><dd>protons taken up by component j, + = taken up [mEq]</dd>
-      <dt>m<sub>i</sub></dt><dd>mass of malt i [kg]</dd><dt>b<sub>i</sub></dt><dd>buffering capacity of malt i [mEq/(kg·pH)]</dd>
-      <dt>pH<sub>i</sub><sup>0</sup></dt><dd>distilled-water mash pH of malt i [–]</dd><dt>V</dt><dd>mash water volume [L]</dd>
-      <dt>pH<sub>s</sub></dt><dd>source water pH [–]</dd><dt>Alk</dt><dd>source alkalinity [mEq/L] (ppm as CaCO₃ ÷ 50.04)</dd>
-      <dt>C<sub>T</sub></dt><dd>total carbonate [mmol/L]</dd><dt>α<sub>1</sub>, α<sub>2</sub></dt><dd>fractions of C<sub>T</sub> as HCO₃⁻ and CO₃²⁻ [–]; pK<sub>1</sub> = 6.35, pK<sub>2</sub> = 10.33 at 25 °C</dd>
-      <dt>q</dt><dd>charge per mole of carbonate [eq/mol]</dd><dt>[Ca²⁺], [Mg²⁺]</dt><dd>mash-water concentrations [mEq/L]</dd>
-      <dt>n<sub>a</sub></dt><dd>added acid [mmol]</dd><dt>f<sub>a</sub></dt><dd>protons released per mole of acid at pH<sub>m</sub> [–]; lactic pK<sub>a</sub> 3.86; phosphoric pK<sub>a</sub> 2.15, 7.20, 12.35</dd>
-      <dt>n<sub>lac</sub></dt><dd>lactic acid in acidulated malt [mmol] = m · w<sub>lac</sub> / 90.08 g/mol</dd>
-      <dt>n<sub>soda</sub>, n<sub>lime</sub></dt><dd>NaHCO₃ and Ca(OH)₂ in the mash [mmol]</dd><dt>β</dt><dd>mash buffer capacity [mEq/pH]</dd>
-    </dl>
-    <h3 style="margin-top:16px">Salt solve</h3>
-      <div class="eq">c<sub>k</sub> = c<sub>k,0</sub> + Σ<sub>j</sub> φ<sub>kj</sub> w<sub>j</sub> / V<sub>tot</sub>,&nbsp; φ<sub>kj</sub> = 1000 ν<sub>kj</sub> M<sub>k</sub> / M<sub>j</sub></div>
-      <p>Minimize Σ<sub>k</sub> [(c<sub>k</sub> − c<sub>k</sub><sup>*</sup>) / max(c<sub>k</sub><sup>*</sup>, 10)]² over w ≥ 0, solved exactly by checking every subset of the allowed salts. c<sub>k</sub> [mg/L], w<sub>j</sub> [g], V<sub>tot</sub> [L], φ<sub>kj</sub> [mg/g], ν<sub>kj</sub> [mol/mol], M [g/mol].</p>
-      <div class="scroll"><table><thead><tr><th>Salt</th><th>φ [mg/g]</th></tr></thead><tbody>${C.SALTS.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="num">${Object.entries(s.phi).map(([k, v]) => `${IONLAB[k] || 'OH⁻'} ${r(v, 0)}`).join(', ')}</td></tr>`).join('')}</tbody></table></div>
-    </section></div>
-    <section class="card" style="margin-top:18px"><h2>Volumes and gravity</h2>
-      <div class="eq">V<sub>post</sub> = (V<sub>ferm</sub> + V<sub>loss</sub>) / (1 − s),&nbsp; V<sub>pre</sub> = V<sub>post</sub> + r<sub>b</sub> t<sub>b</sub></div>
-      <div class="eq">V<sub>tot</sub> = V<sub>pre</sub> + a m<sub>g</sub> + V<sub>dead</sub>,&nbsp; V<sub>mash</sub> = θ m<sub>g</sub>,&nbsp; V<sub>sparge</sub> = V<sub>tot</sub> − V<sub>mash</sub></div>
-      <div class="eq">OG = 1 + η Σ(m<sub>i</sub> p<sub>i</sub>) / [1000 (V<sub>ferm</sub> + V<sub>loss</sub>)],&nbsp; SRM = 1.4922 MCU<sup>0.6859</sup></div>
-      <dl class="nom"><dt>V<sub>ferm</sub>, V<sub>loss</sub></dt><dd>volume into fermenter, kettle loss [gal]</dd><dt>s</dt><dd>cooling shrinkage [–]</dd><dt>r<sub>b</sub>, t<sub>b</sub></dt><dd>boil-off rate [gal/h], boil time [h]</dd>
-      <dt>a</dt><dd>grain absorption [gal/lb]</dd><dt>m<sub>g</sub></dt><dd>grist mass [lb]</dd><dt>V<sub>dead</sub></dt><dd>mash tun dead space [gal]</dd><dt>θ</dt><dd>mash thickness [gal/lb]</dd>
-      <dt>η</dt><dd>brewhouse efficiency [–]</dd><dt>p<sub>i</sub></dt><dd>malt extract potential [gravity points·gal/lb]</dd><dt>MCU</dt><dd>Σ m<sub>i</sub> L<sub>i</sub> / V<sub>ferm</sub> [°L·lb/gal]</dd></dl>
-      <p class="soft">Volumes and gravity use US units internally for the gravity formula; the app stores everything in SI and converts for display.</p>
+    <section class="card"><h2>4. Salt additions</h2>
+      <p>Resulting ion concentrations are linear in the salt masses (eq ${eqNo('ion')}). Salt masses minimize the relative squared deviation from the targets (eq ${eqNo('lsq')}), solved exactly by checking every subset of the allowed salts.</p>
+      ${eqs('ion', 'lsq')}
+      <div class="scroll"><table><thead><tr><th>Salt</th><th>φ [mg g<sup>−1</sup>]</th></tr></thead><tbody>${C.SALTS.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="num">${Object.entries(s.phi).map(([k, v]) => `${IONLAB[k] || 'OH⁻'} ${r(v, 0)}`).join(', ')}</td></tr>`).join('')}</tbody></table></div>
     </section>
-    <section class="card" style="margin-top:18px"><h2>Style water guidance</h2>
-      <p>Ranges per style family for the finished brewing water (mash plus sparge), shown as shaded bands behind the Resulting water bars. They are flavor heuristics, not derivations: sulfate accentuates dry, firm hop bitterness; chloride accentuates malt body and roundness; Ca²⁺ of about 50 mg/L or more supports mash enzymes, clarity, oxalate removal and flocculation. "Use these targets" sets mid-range values that satisfy the SO₄²⁻:Cl⁻ range, with Mg²⁺ 5 and Na⁺ 10 mg/L. The family is taken from the style name unless chosen on the Recipe page.</p>
+    <section class="card"><h2>5. Strike water and calibration</h2>
+      <p>Strike temperature from a heat balance on grain and water (eq ${eqNo('strike')}).${cite('palmerHTB')} The Review page back-calculates efficiency, boil-off and kettle loss from measured volumes and gravity (eqs ${eqNo('eff')}, ${eqNo('boil')}); if the post-boil volume is missing, efficiency uses <i>V</i><sub>f</sub> + <i>V</i><sub>k</sub> from Equipment.</p>
+      ${eqs('strike', 'eff', 'boil')}
+    </section>
+    <section class="card"><h2>6. Yeast</h2>
+      <p>Cells required from pitch rate, volume and extract (eqs ${eqNo('cells')}, ${eqNo('plato')});${cite('whiteZ')} viable cells from age (eq ${eqNo('viab')});${cite('bfPitch')} starter growth per gram of extract (eqs ${eqNo('dme')}–${eqNo('gx')});${cite('troesterGrow', 'troesterNHC')} dry yeast sachets from the minimum dose (eq ${eqNo('dry')}); apparent attenuation (eq ${eqNo('aa')}).</p>
+      ${eqs('cells', 'plato', 'viab', 'dme', 'grow', 'gx', 'dry', 'aa')}
+    </section>
+    <section class="card"><h2>7. Style water guidance</h2>
+      <p>Ranges per style family for the finished brewing water (mash plus sparge), shown as shaded bands behind the resulting-water bars.${cite('palmerWater')} Sulfate accentuates dry, firm hop bitterness; chloride accentuates malt body and roundness; Ca<sup>2+</sup> of about 50 mg L<sup>−1</sup> or more supports mash enzymes, clarity, oxalate removal and flocculation. "Use these targets" sets mid-range values that satisfy the SO<sub>4</sub><sup>2−</sup>:Cl<sup>−</sup> range, with Mg<sup>2+</sup> 5 and Na<sup>+</sup> 10 mg L<sup>−1</sup>.</p>
       <div class="scroll"><table class="style"><thead><tr><th>Family</th><th>Examples</th><th class="n">Ca²⁺</th><th class="n">Cl⁻</th><th class="n">SO₄²⁻</th><th class="n">SO₄²⁻:Cl⁻</th><th class="n">Mash pH</th></tr></thead><tbody>
-      ${Styles.FAMILIES.map(f => `<tr><td>${esc(f.name)}</td><td class="soft">${esc(f.examples)}</td>${['Ca', 'Cl', 'SO4'].map(k => `<td class="num">${f.r[k][0]}–${f.r[k][1]}</td>`).join('')}<td class="num">${f.r.ratio[0]}–${f.r.ratio[1]}</td><td class="num">${f.r.pH[0].toFixed(1)}–${f.r.pH[1].toFixed(1)}</td></tr>`).join('')}
+      ${Styles.FAMILIES.map(f => `<tr><td>${esc(f.name)}</td><td class="soft">${esc(f.examples)}</td>${['Ca', 'Cl', 'SO4'].map(k => `<td class="n num">${f.r[k][0]}–${f.r[k][1]}</td>`).join('')}<td class="n num">${f.r.ratio[0]}–${f.r.ratio[1]}</td><td class="n num">${f.r.pH[0].toFixed(1)}–${f.r.pH[1].toFixed(1)}</td></tr>`).join('')}
       </tbody></table></div>
-      <p class="soft">Ions in mg/L, ratio by mass, pH of a cooled mash sample. All families: Mg²⁺ ${Styles.CAPS.Mg[0]}–${Styles.CAPS.Mg[1]} mg/L, Na⁺ ${Styles.CAPS.Na[0]}–${Styles.CAPS.Na[1]} mg/L. Sources: J. Palmer and C. Kaminski, <i>Water: A Comprehensive Guide for Brewers</i> (Brewers Publications, 2013); J. Palmer, style-based salt table (pale/amber/dark × hoppy/balanced/malty), <i>Brew Your Own</i> Water Bootcamp; mash pH ranges after K. Troester, braukaiser.com.</p>
+      <p class="soft">Ions in mg L<sup>−1</sup>, ratio by mass, pH of a cooled mash sample. All families: Mg<sup>2+</sup> ${Styles.CAPS.Mg[0]}–${Styles.CAPS.Mg[1]} mg L<sup>−1</sup>, Na<sup>+</sup> ${Styles.CAPS.Na[0]}–${Styles.CAPS.Na[1]} mg L<sup>−1</sup>.</p>
     </section>
-    <div class="g2" style="margin-top:18px">
-    <section class="card"><h2>Bitterness</h2>
-      <p>The app reports Tinseth. Brewing Classic Styles and other older sources quote Rager, which reads higher for the same hops, mainly at short boil times and low gravity; the Recipe page shows both.</p>
-      <h3>Tinseth</h3>
-      <div class="eq">IBU = Σ<sub>i</sub> U<sub>i</sub> α<sub>i</sub> m<sub>i</sub> · 1000 / V<sub>pc</sub></div>
-      <div class="eq">U<sub>i</sub> = 1.65 · 0.000125<sup>(G<sub>b</sub> − 1)</sup> · (1 − e<sup>−0.04 t<sub>i</sub></sup>) / 4.15</div>
-      <h3>Rager</h3>
-      <div class="eq">IBU = Σ<sub>i</sub> U<sub>i</sub> α<sub>i</sub> m<sub>i</sub> · 1000 / [V<sub>pc</sub> (1 + GA)]</div>
-      <div class="eq">U<sub>i</sub> = 0.1811 + 0.1386 tanh[(t<sub>i</sub> − 31.32) / 18.27],&nbsp; GA = max[0, (G<sub>b</sub> − 1.050) / 0.2]</div>
-      <dl class="nom"><dt>U<sub>i</sub></dt><dd>utilisation of addition i [–]</dd><dt>α<sub>i</sub></dt><dd>alpha acid mass fraction [–]</dd><dt>m<sub>i</sub></dt><dd>hop mass [g]</dd>
-      <dt>V<sub>pc</sub></dt><dd>post-boil volume, cooled [L]</dd><dt>G<sub>b</sub></dt><dd>boil gravity, mean of pre-boil and original gravity [–]</dd><dt>t<sub>i</sub></dt><dd>boil time of addition i [min]; first wort = full boil; whirlpool and dry hop = 0</dd><dt>GA</dt><dd>Rager gravity adjustment [–]</dd></dl>
-    </section>
-    <section class="card"><h2>Strike water and calibration</h2>
-      <h3>Strike temperature (Palmer)</h3>
-      <div class="eq">T<sub>s</sub> = (0.2 / θ) (T<sub>m</sub> − T<sub>g</sub>) + T<sub>m</sub> + ΔT<sub>tun</sub></div>
-      <dl class="nom"><dt>T<sub>s</sub></dt><dd>strike water temperature [°F]</dd><dt>T<sub>m</sub></dt><dd>target mash temperature [°F]</dd><dt>T<sub>g</sub></dt><dd>grain temperature [°F]</dd>
-      <dt>θ</dt><dd>mash thickness [qt/lb]</dd><dt>0.2</dt><dd>heat capacity of grain as an equivalent water volume per mass of grain [qt/lb]</dd><dt>ΔT<sub>tun</sub></dt><dd>mash tun allowance from Equipment [°F]; positive for a cold tun, calibrated from the measured mash-in temperature</dd></dl>
-      <h3>Back-calculation (Review page)</h3>
-      <div class="eq">η = (OG − 1) · 1000 · V<sub>pc</sub> / Σ(m<sub>i</sub> p<sub>i</sub>),&nbsp; V<sub>pc</sub> = V<sub>post,hot</sub> (1 − s)</div>
-      <div class="eq">r<sub>b</sub> = (V<sub>pre,hot</sub> − V<sub>post,hot</sub>) / t<sub>b</sub>,&nbsp; V<sub>loss</sub> = V<sub>post,hot</sub> (1 − s) − V<sub>ferm</sub></div>
-      <dl class="nom"><dt>η</dt><dd>brewhouse efficiency [–]</dd><dt>V<sub>pc</sub></dt><dd>post-boil volume, cooled [gal]</dd><dt>m<sub>i</sub>, p<sub>i</sub></dt><dd>malt mass [lb], extract potential [points·gal/lb]</dd>
-      <dt>V<sub>pre,hot</sub>, V<sub>post,hot</sub></dt><dd>measured hot volumes before and after the boil [gal]</dd><dt>s</dt><dd>cooling shrinkage [–]</dd><dt>r<sub>b</sub>, t<sub>b</sub></dt><dd>boil-off rate [gal/h], boil time [h]</dd><dt>V<sub>ferm</sub>, V<sub>loss</sub></dt><dd>volume into fermenter, kettle loss [gal]</dd></dl>
-      <p class="soft">If the post-boil volume is missing, efficiency uses V<sub>ferm</sub> + V<sub>loss</sub> from Equipment instead.</p>
-    </section></div>
-    <section class="card" style="margin-top:18px"><h2>Sources and limits</h2>
-      <p>Malt pH<sub>i</sub><sup>0</sup> and b<sub>i</sub> defaults are color-based estimates in the range of Kai Troester's titrations (<a href="https://braukaiser.com">braukaiser.com</a>); measured values for the actual malts are more accurate. Ion targets follow Palmer and Kaminski, <i>Water</i> (Brewers Publications, 2013) and common style ranges. Kolbach's factors 3.5 and 7 are empirical. The model treats the mash as closed to CO₂ and ignores temperature effects on pK; that is why every reading is taken on a cooled sample.</p>
-    </section>`;
+    <section class="card"><h2>Assumptions</h2><ol class="assume">${ASSUMPTIONS.map(a => `<li>${a}</li>`).join('')}</ol></section>
+    <section class="card"><h2>Nomenclature</h2><div class="scroll"><table class="nomt"><thead><tr><th>Symbol</th><th>Definition</th><th>Unit</th></tr></thead><tbody>${nomRows}</tbody></table></div></section>
+    <section class="card"><h2>References</h2><ol class="refs">${REF_LIST.map(([, t]) => `<li>${t.replace(/(https?:\/\/[^\s<]+?)(?=\s|\)?\s*\(accessed|$)/g, '<a href="$1" rel="noopener">$1</a>')}</li>`).join('')}</ol></section>
+    </div>`;
   }
 };
 

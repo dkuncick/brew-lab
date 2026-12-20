@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.1';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -1502,12 +1502,12 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 
 // ---------- Boot ----------
 load(); render();
-// Launch splash: name and purpose for about 1 s on each open. Tap skips it; never shown over the
+// Launch splash: name and purpose for about 3 s on each open. Tap skips it; never shown over the
 // install or Connect Drive screen.
 (() => {
   const sp = $('#splash'); if (!sp) return;
-  const done = () => { if (!sp.isConnected) return; sp.classList.add('out'); setTimeout(() => sp.remove(), 300); };
+  const done = () => { if (!sp.isConnected) return; sp.classList.add('out'); setTimeout(() => sp.remove(), 550); };
   if (welcomeMode()) { sp.remove(); return; }
-  sp.addEventListener('pointerdown', done); setTimeout(done, 1000);
+  sp.addEventListener('pointerdown', done); setTimeout(done, 3000);
 })();
 }

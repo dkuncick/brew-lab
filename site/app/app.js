@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.1';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -314,7 +314,7 @@ function waterDone(b, c) {
   const w = b.water, dn = w.done || {};
   const src = c.src, srcOk = w.source !== 'custom' || ['Ca', 'Mg', 'Na', 'Cl', 'SO4', 'alk'].some(k => +src[k] > 0);
   const salts = !!dn.salts || (w.mode === 'manual' && C.SALTS.some(s => +w.manual[s.id] > 0));
-  const o = { source: srcOk, target: !!dn.target || w.preset !== 'bal', grist: !!c.ok, salts, acid: !!dn.acid && !!c.ok };
+  const o = { source: srcOk, target: !!dn.target || w.preset !== 'bal', grist: !!c.ok, salts, acid: !!c.ok && !!c.dose };
   o.all = o.source && o.target && o.grist && o.salts && o.acid;
   return o;
 }
@@ -355,7 +355,7 @@ document.addEventListener('input', e => {
   const rest = k.split('.').slice(1).join('.');
   if (!ROOTS[root]()) return;
   setP(ROOTS[root](), rest, v);
-  if (root === 'b') { const dn = (cur().water.done ??= {}); if (rest.startsWith('water.target.') || rest === 'water.mashPH') dn.target = true; if (rest === 'water.acidPlan' && v !== '') dn.acid = true; if (rest.startsWith('water.manual.')) dn.salts = true; }
+  if (root === 'b') { const dn = (cur().water.done ??= {}); if (rest.startsWith('water.target.') || rest === 'water.mashPH') dn.target = true; if (rest.startsWith('water.manual.')) dn.salts = true; }
   if (root === 'malts') { const i = +rest.split('.')[0]; const f = rest.split('.')[1]; if (['pHDI', 'b'].includes(f)) S.malts[i].src = 'measured'; }
   save(DOCS[root]());
   if (el.tagName === 'SELECT' || el.dataset.rerender) render(); else refresh();
@@ -363,6 +363,8 @@ document.addEventListener('input', e => {
 
 // ---------- Views ----------
 const V = {};
+// Plan tabs in order; each ends with a link to the next one.
+const PLAN_NEXT = { recipe: ['water', 'Water'], water: ['yeast', 'Yeast'], yeast: ['shop', 'Shopping list'], shop: ['sheet', 'Brew sheet'] };
 function render() {
   if (!S.loaded) return;
   if (!V[view]) view = 'batches';
@@ -372,7 +374,8 @@ function render() {
   document.body.dataset.view = view;
   $('#curb').innerHTML = b ? `<span>Current batch</span><b>${esc(b.name)}</b><span>${esc(b.status)} · ${esc(b.date)}</span>` : '<span>No batch selected</span>';
   welcome();
-  $('#view').innerHTML = riskBanner() + V[view].html();
+  const nx = PLAN_NEXT[view];
+  $('#view').innerHTML = riskBanner() + V[view].html() + (nx && b ? `<div class="row nextrow noprint"><button class="pri" onclick="location.hash='${nx[0]}'">Next: ${nx[1]} →</button></div>` : '');
   syncLabel(); const ib = $('#install'); if (ib) ib.hidden = ENV.standalone;
   V[view].after?.();
   refresh();
@@ -423,8 +426,7 @@ const ACT = {
   },
   useRec(t, b) { b.water.acidPlan = null; save('batches/' + b.id); render(); },
   solveSalts(t, b) { b.water.mode = 'auto'; (b.water.done ??= {}).salts = true; save('batches/' + b.id); render(); },
-  acceptAcid(t, b) { b.water.acidPlan = null; (b.water.done ??= {}).acid = true; save('batches/' + b.id); render(); },
-  addSoda(t, b) { b.water.soda = Math.round(+t.dataset.g * 10) / 10; (b.water.done ??= {}).acid = true; save('batches/' + b.id); render(); },
+  addSoda(t, b) { b.water.soda = Math.round(+t.dataset.g * 10) / 10; save('batches/' + b.id); render(); },
   addLog(t, b) {
     const g = id => $('#' + id)?.value ?? '';
     const qty = g('lq'), kind = qty === 'temp' ? 'temp' : qty === 'vol' ? 'vol' : null;
@@ -685,7 +687,7 @@ V.water = {
     V.water.style(b, c, d);
     // 3. Grist
     const gr = $('#gristOut');
-    if (!c.ok) gr.innerHTML = `<p>Mash pH prediction requires a grain bill. <a href="#recipe">Recipe page</a></p>`;
+    if (!c.ok) gr.innerHTML = `<p class="soft">Mash pH prediction requires a grain bill (Recipe).</p>`;
     else {
       const p0 = c.pHg, gap = p0 - c.tgt;
       gr.innerHTML = `<div class="kpis"><div class="kpi"><b class="num">${r(p0, 2)}</b><span>Grist in ${w.source === 'custom' ? 'source' : w.source === 'di' ? 'DI' : 'RO'} water, no salts or acid</span></div><div class="kpi"><b class="num">${r(c.tgt, 2)}</b><span>Target mash pH</span></div></div>
@@ -726,12 +728,12 @@ V.water = {
         ao.innerHTML = `<div class="call"><span class="soft">${esc(c.acid.name)} to reach pH ${r(c.tgt, 2)}</span><div class="big num">${r(c.recMl, 1)} mL</div><span class="soft">${r(c.dose.acidMmol, 1)} mmol</span></div>
           <p style="margin-top:10px">${r(now, 1)} mL in the strike water (75 %), ${r(c.planMl - now, 1)} mL held back for the trim at 10 to 15 min. Undershooting is easier to correct than overshooting.</p>
           <p class="soft">${spNote}</p>
-          ${d.acid ? (w.acidPlan != null && w.acidPlan !== '' && Math.abs(+w.acidPlan - c.recMl) > 0.05 ? `<p>Planned: ${r(c.planMl, 1)} mL. <button class="ghost" data-act="useRec">Use ${r(c.recMl, 1)} mL</button></p>` : '') : `<button class="pri" data-act="acceptAcid" style="margin-top:6px">Use ${r(c.recMl, 1)} mL</button>`}`;
+          ${w.acidPlan != null && w.acidPlan !== '' && Math.abs(+w.acidPlan - c.recMl) > 0.05 ? `<p>Planned: ${r(c.planMl, 1)} mL (Acid options). <button class="ghost" data-act="useRec">Use ${r(c.recMl, 1)} mL</button></p>` : ''}`;
       } else {
         const sodaG = c.dose.sodaMmol * 84.007 / 1000, limeG = c.dose.limeMmol * 74.093 / 1000;
         ao.innerHTML = `<div class="call"><span class="soft">No acid: pH ${r(c.pH0, 2)} with salts is already below the target</span><div class="big num">${r(sodaG, 1)} g</div><span class="soft">baking soda in the mash, or ${r(limeG, 1)} g slaked lime</span></div>
           <p class="soft" style="margin-top:8px">${spNote}</p>
-          <div class="row" style="margin-top:10px">${d.acid ? '' : `<button class="pri" data-act="addSoda" data-g="${sodaG}">Add ${r(sodaG, 1)} g baking soda</button><button data-act="acceptAcid">Keep without alkali</button>`}</div>`;
+          ${+w.soda > 0 ? '' : `<div class="row" style="margin-top:10px"><button data-act="addSoda" data-g="${sodaG}">Add ${r(sodaG, 1)} g baking soda</button></div>`}`;
       }
     }
     // 6. Weigh-out
@@ -750,7 +752,9 @@ V.water = {
     [d.source, d.target, d.grist, d.salts, d.acid, d.all].forEach((ok, i) => { const el = $('#ck' + (i + 1)); if (el) { el.textContent = ok ? '✓' : ''; el.setAttribute('aria-label', ok ? 'Done' : 'Not done'); el.closest('.wstep')?.classList.toggle('done', !!ok); } });
     const miss = [d.source, d.target, d.grist, d.salts, d.acid].map((ok, i) => ok ? null : `${names[i]} (step ${i + 1})`).filter(Boolean);
     const st = $('#wstatus'); st.classList.toggle('ok', !miss.length);
-    st.innerHTML = miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : `<b>✓ Water plan complete.</b> Weigh-out list in step 6.`;
+    const pre = [!c.family && !d.target ? 'style' : null, !c.ok ? 'grain bill' : null].filter(Boolean);
+    if (pre.length) st.innerHTML = `<b>First: set ${pre.join(' and ')} on Recipe.</b> <button onclick="location.hash='recipe'" style="margin-left:6px">Go to Recipe</button>`;
+    else st.innerHTML = miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : `<b>✓ Water plan complete.</b> Weigh-out list in step 6.`;
     if (!c.ok) { $('#work').innerHTML = ''; return; }
     // working
     const T = c.terms;
@@ -776,7 +780,7 @@ V.water = {
 V.water.style = (b, c, d = {}) => {
   const el = $('#styleOut'); if (!el) return;
   const f = c.family;
-  if (!f) { el.innerHTML = `<p>No style family yet. Choose one on the <a href="#recipe">Recipe page</a> (Style family), or set targets under Edit targets.</p>`; return; }
+  if (!f) { el.innerHTML = `<p class="soft">No style family on the Recipe tab. Targets can also be set by hand under Edit targets.</p>`; return; }
   const ratio = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
   const row = (lab, rg, v, why, d = 0) => { const ok = isFinite(v) ? v >= rg[0] - 1e-9 && v <= rg[1] + 1e-9 : null; return `<tr><td>${lab}</td><td class="num">${rg[0]}–${rg[1]}</td><td class="num ${ok == null ? '' : ok ? 'good' : 'bad'}">${isFinite(v) ? r(v, d) : '–'}</td><td class="soft">${esc(why)}</td></tr>`; };
   el.innerHTML = `<p><b>${esc(f.name)}</b> <span class="soft">(${esc(f.examples)})</span></p>

@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.10.1';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -639,7 +639,7 @@ V.recipe = {
     $('#rwarn').innerHTML = c.warn.map(w => `<div class="warn">${esc(w)}</div>`).join('');
     const rs = $('#rstatus');
     if (rs) {
-      const miss = [!c.family ? 'style (Style family)' : null, !c.ok ? 'grain bill' : null, !b.hops.some(h => +h.g > 0) ? 'hops' : null, !b.yeast.name ? 'yeast strain' : null].filter(Boolean);
+      const miss = [!(b.name || '').trim() || b.name.trim() === 'New batch' ? 'batch name' : null, !c.family ? 'style (Style family)' : null, !c.ok ? 'grain bill' : null, !b.hops.some(h => +h.g > 0) ? 'hops' : null, !b.yeast.name ? 'yeast strain' : null].filter(Boolean);
       rs.classList.toggle('ok', !miss.length);
       rs.innerHTML = miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : '<b>✓ Recipe complete.</b> Water is next.';
     }
@@ -1184,6 +1184,7 @@ V.sheet = {
 };
 
 // ----- Brew day (guided) -----
+const pitchTarget = (b, k = yeastCalc(b)) => k.strain ? k.strain.tempC[0] : b.yeast.kind === 'lager' ? 10 : 18;
 function bdSteps(b) {
   const c = calc(b), k = yeastCalc(b), y = b.yeast, bm = +b.boilMin || 0;
   const now = c.ok && c.planMl > 0 ? Math.round(c.planMl * 0.75 * 10) / 10 : 0;
@@ -1200,7 +1201,7 @@ function bdSteps(b) {
   }
   const ev = boilEvents(b), wp = b.hops.filter(h => h.use === 'Whirlpool'), fw = b.hops.filter(h => h.use === 'First wort');
   const hopRow = h => `<li><label class="chk"><input type="checkbox" data-act="hopIn" data-key="${esc('hop:' + (h.gid || b.hops.indexOf(h)))}" ${b.brewday.hopsIn['hop:' + (h.gid || b.hops.indexOf(h))] ? 'checked' : ''}><span><b>${r(h.g, 0)} g ${esc(h.name || 'hops')}</b> <span class="soft">${hopWhen(h, bm)}</span></span></label></li>`;
-  const pitchT = k.strain ? k.strain.tempC[0] : y.kind === 'lager' ? 10 : 18;
+  const pitchT = pitchTarget(b, k);
   return [
     { id: 'water', title: 'Measure water', body: `<p>${b.water.source === 'di' ? '18 MΩ·cm DI' : 'RO'} water: <b>${fmtU('vol', c.v.total)}</b> in total.</p><p>Mash: <b>${fmtU('vol', c.v.mash)}</b>. Sparge: <b>${fmtU('vol', c.v.sparge)}</b>.</p>`, inputs: bdIn(b, 'water', 'tds', 'Water TDS', { ph: '0–10' }) },
     { id: 'strike', title: 'Heat strike water, add salts and acid', body: `<p>Heat <b>${fmtU('vol', c.v.mash)}</b> to <b>${c.ok ? fmtU('temp', c.strikeC, 0) : '–'}</b> (mash ${fmtU('temp', +b.mash.tempC, 0)}, grain ${fmtU('temp', +b.mash.grainC, 0)}).</p><h3>Mash salts</h3>${saltList('mash')}${now ? `<h3>Acid</h3><p><b>${r(now, 1)} mL</b> ${esc(c.acid.name)} (75 % of ${r(c.planMl, 1)} mL; ${r(c.planMl - now, 1)} mL held back).</p><div class="row"><button data-act="bdAcid" data-ml="${now}">Log ${r(now, 1)} mL added</button></div>` : ''}`,
@@ -1214,7 +1215,7 @@ function bdSteps(b) {
     { id: 'chill', title: 'Chill', body: `<p>Chill to <b>${fmtU('temp', pitchT, 0)}</b> or slightly below${k.strain ? ` (${esc(k.strain.name)}: ${k.strain.tempC[0]}–${k.strain.tempC[1]} °C)` : ''}. Transfer to the sanitised fermenter.</p>`, inputs: bdIn(b, 'chill', 'temp', 'Wort temperature') },
     { id: 'o2', title: 'Oxygenate', body: `<p>Typical for ${fmtU('vol', +b.batchL)} of ale wort: pure O₂ through a 0.5 µm stone, about 60 s at 1 L/min; higher gravity or lager wort takes more. Shaking or splashing reaches lower dissolved O₂.</p>`, inputs: bdIn(b, 'chill', 'o2', 'Oxygen time') },
     { id: 'pitch', title: 'Pitch yeast', body: `<p>${esc(yeastSummary(b))}</p>${y.form === 'dry' ? `<p class="soft">Rehydrated or direct pitch (Yeast page).</p>` : k.useStarter ? `<p class="soft">Decant the starter, leaving 100–200 mL, swirl and pitch.</p>` : ''}<div class="row"><button class="pri" data-act="pitchNow">Pitched now</button>${y.log.pitchAt ? `<span class="soft">Pitched ${esc(y.log.pitchAt.replace('T', ' '))}</span>` : ''}</div>`,
-      inputs: fld('Pitch temperature', 'b.yeast.log.pitchC', 'temp', { d: 1 }) },
+      inputs: `<p class="soft wide">Target pitch temperature: <b>${fmtU('temp', pitchT, 0)}</b></p>` + fld('Pitch temperature (actual)', 'b.yeast.log.pitchC', 'temp', { d: 1 }) },
     { id: 'og', title: 'Original gravity and volume', body: `<p>Target OG <b>${c.ok ? r(c.grav.og, 3) : '–'}</b>, ${fmtU('vol', +b.batchL)} into the fermenter.</p>`, inputs: bdIn(b, 'knockout', 'sg', 'Original gravity', { ph: c.ok ? r(c.grav.og, 3) : '' }) + bdIn(b, 'ferm', 'vol', 'Volume into fermenter') },
   ];
 }
@@ -1239,7 +1240,7 @@ V.ferment = {
       <div class="row">${['Fermenting', 'Conditioning', 'On tap'].map(x => `<button class="${b.status === x ? 'pri' : ''}" data-act="setStatus" data-s="${x}">${x}</button>`).join('')}</div></div>
     <div class="g2">
       <section class="card"><h2>Yeast log</h2><div class="fields">
-        ${fld('Pitch temperature', 'b.yeast.log.pitchC', 'temp', { d: 1 })}
+        <p class="wide">Pitch: target <b>${fmtU('temp', pitchTarget(b), 0)}</b>, actual <b>${y.log.pitchC !== '' && y.log.pitchC != null ? esc(fmtU('temp', y.log.pitchC, 1)) : '–'}</b> <span class="soft">(entered on Brew day)</span></p>
         <label>Pitched at${dtIn('b.yeast.log.pitchAt', 'datetime-local')}</label><label>First visible activity${dtIn('b.yeast.log.activeAt', 'datetime-local')}</label>
         <label class="wide">Notes<input type="text" data-k="b.yeast.log.notes" data-kind="text" id="f-b-yeast-log-notes" value="${esc(y.log.notes)}" placeholder="Krausen height, blow-off, off-flavors, harvest"></label>
       </div><div class="kpis" id="ylog" style="margin-top:14px"></div><p class="soft" style="margin-top:8px">OG from the brew-day step; FG from the readings.</p></section>

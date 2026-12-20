@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.10.1';
+const APP_VERSION = '1.10.2';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -364,7 +364,7 @@ document.addEventListener('input', e => {
 // ---------- Views ----------
 const V = {};
 // Plan tabs in order; each ends with a link to the next one.
-const PLAN_NEXT = { recipe: ['water', 'Water'], water: ['yeast', 'Yeast'], yeast: ['shop', 'Shopping list'], shop: ['sheet', 'Brew sheet'] };
+const PLAN_NEXT = { recipe: ['water', 'Water'], water: ['yeast', 'Yeast'], yeast: ['shop', 'Shopping list'], shop: ['sheet', 'Brew sheet'], sheet: ['brewday', 'Brew day'] };
 function render() {
   if (!S.loaded) return;
   if (!V[view]) view = 'batches';
@@ -549,7 +549,7 @@ document.addEventListener('change', e => {
   if (el.dataset?.act === 'kind') { const m = S.malts[+el.dataset.i]; m.kind = el.value; if (m.src === 'est') Object.assign(m, C.estimateMalt(m.kind, m.L)); if (m.kind === 'acid' && !m.acidPct) m.acidPct = 3; save('app/malts'); render(); }
 });
 
-const unitsBtn = () => `<div class="row" role="group" aria-label="Units"><button data-act="units" data-u="us" class="${us() ? 'pri' : ''}">US units</button><button data-act="units" data-u="si" class="${us() ? '' : 'pri'}">Metric</button></div>`;
+const unitsBtn = () => `<div class="row" role="group" aria-label="Units"><button data-act="units" data-u="us" class="${us() ? 'sel' : ''}" aria-pressed="${us()}">US units</button><button data-act="units" data-u="si" class="${us() ? '' : 'sel'}" aria-pressed="${!us()}">Metric</button></div>`;
 
 // ----- All batches -----
 V.batches = {
@@ -570,7 +570,7 @@ V.batches = {
 V.recipe = {
   html() {
     const b = cur(), c = calc(b);
-    return `<p class="soft" style="margin:0 0 14px">Starting point for each batch: name and style, then grain bill, mash and hops. OG, color and IBU update live. Water and Yeast build on these values.</p>
+    return `<div class="head"><div><h1>Recipe</h1><p class="soft" style="margin:6px 0 0">Starting point for each batch: name and style, then grain bill, mash and hops. OG, color and IBU update live. Water and Yeast build on these values.</p></div></div>
     <div class="wstatus" id="rstatus" role="status"></div>
     <div class="hero"><div id="glassBox">${glass(c.grav.srm)}</div><div>
       <input class="title" data-k="b.name" data-kind="text" id="f-b-name" value="${esc(b.name)}" aria-label="Batch name">
@@ -616,7 +616,7 @@ V.recipe = {
         <label>Laboratory${inp('b.yeast.lab', 'text')}</label>
         <label>Form${sel('b.yeast.form', YFORMS, b.yeast.form)}</label>
         <label>Type${sel('b.yeast.kind', [['ale', 'Ale'], ['lager', 'Lager']], b.yeast.kind)}</label>
-      </div><p class="soft" style="margin-top:8px" id="ysum"></p><div class="row"><a class="btnlink" href="#yeast">Pitch rate and starter</a></div>
+      </div><p class="soft" style="margin-top:8px" id="ysum"></p><p style="margin:8px 0 0"><a href="#yeast">Pitch rate and starter on Yeast</a></p>
       </section>
       <section class="card"><div class="row" style="justify-content:space-between"><h2>Other ingredients</h2><button data-act="addExtra">Add item</button></div>
         ${b.extras.length ? `<table><tbody>${b.extras.map((x, i) => `<tr><td>${inp(`b.extras.${i}.name`, 'text', { aria: 'Item', ph: 'e.g. Whirlfloc' })}</td><td class="n" style="width:110px">${inp(`b.extras.${i}.qty`, 'num', { d: 1, aria: 'Quantity' })}</td><td style="width:90px">${inp(`b.extras.${i}.unit`, 'text', { aria: 'Unit', ph: 'unit' })}</td><td style="width:44px"><button class="x" data-act="delExtra" data-i="${i}" aria-label="Remove item">×</button></td></tr>`).join('')}</tbody></table>` : `<p class="soft">Finings, nutrients, spices, etc.</p>`}
@@ -654,7 +654,7 @@ V.water = {
   html() {
     const b = cur(), w = b.water;
     const step = (n, title, body) => `<section class="card wstep" id="ws${n}"><h2><span class="sn">${n}</span><span class="st">${title}</span><span class="ck" id="ck${n}" aria-label="Not done"></span></h2>${body}</section>`;
-    return `<div class="head"><div><h1>Water for ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Six steps from source water to a weigh-out list. Values update as each step is filled in.</p></div></div>
+    return `<div class="head"><div><h1>Water</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · Six steps from source water to a weigh-out list. Values update as each step is filled in.</p></div></div>
     <div class="wstatus" id="wstatus" role="status"></div>
     ${step(1, 'Source water', `<div class="fields"><label>Source${sel('b.water.source', [['ro', 'RO water'], ['di', '18 MΩ·cm DI'], ['custom', 'Tap or custom (Equipment page)']], w.source)}</label></div><p class="soft" id="srcOut" style="margin-top:8px"></p>`)}
     ${step(2, 'Target profile for the style', `<div id="styleOut"></div>
@@ -763,7 +763,7 @@ V.water = {
     const miss = [d.source, d.target, d.grist, d.salts, d.acid].map((ok, i) => ok ? null : `${names[i]} (step ${i + 1})`).filter(Boolean);
     const st = $('#wstatus'); st.classList.toggle('ok', !miss.length);
     const pre = [!c.family && !d.target ? 'style' : null, !c.ok ? 'grain bill' : null].filter(Boolean);
-    if (pre.length) st.innerHTML = `<b>First: set ${pre.join(' and ')} on Recipe.</b> <button onclick="location.hash='recipe'" style="margin-left:6px">Go to Recipe</button>`;
+    if (pre.length) st.innerHTML = `<b>First: set ${pre.join(' and ')} on Recipe.</b> <a href="#recipe" style="margin-left:6px">Go to Recipe</a>`;
     else st.innerHTML = miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : `<b>✓ Water plan complete.</b> Weigh-out list in step 6.`;
     if (!c.ok) { $('#work').innerHTML = ''; return; }
     // working
@@ -808,7 +808,7 @@ V.notebook = {
   html() {
     const b = cur();
     const sorted = [...b.log].sort((a, c) => (a.t || '').localeCompare(c.t || ''));
-    return `<div class="head"><div><h1>Review: ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Predicted against measured values, equipment calibration from the measurements, full log and tasting notes.</p></div></div>
+    return `<div class="head"><div><h1>Review</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · Predicted against measured values, equipment calibration from the measurements, full log and tasting notes.</p></div></div>
     <div class="g2">
       <section class="card"><h2>Record a measurement</h2>
         <div class="fields">
@@ -933,7 +933,7 @@ const fmtDT = d => d && !isNaN(d) ? d.toLocaleString([], { weekday: 'short', mon
 V.yeast = {
   html() {
     const b = cur(), y = b.yeast, f = y.form;
-    return `<div class="head"><div><h1>Yeast for ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Pitch rate, starter or rehydration. The yeast log is in Fermentation.</p></div></div>
+    return `<div class="head"><div><h1>Yeast</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · Pitch rate, starter or rehydration. The yeast log is in Fermentation.</p></div></div>
     <div class="wstatus" id="ystatus" role="status"></div>
     <div class="g2">
       <section class="card"><h2>Pack in hand</h2>
@@ -1008,7 +1008,7 @@ V.yeast = {
       const miss = !y.name ? null : [y.form !== 'slurry' && !y.mfgDate ? 'manufacture date (Pack in hand)' : null, y.form === 'slurry' && !y.slurry.harvested ? 'harvest date (slurry card)' : null,
         short ? (y.form === 'dry' ? 'more sachets (cells short)' : 'starter or more packs (cells short)') : null].filter(Boolean);
       ys.classList.toggle('ok', !!miss && !miss.length);
-      ys.innerHTML = !y.name ? `<b>First: set the strain on Recipe.</b> <button onclick="location.hash='recipe'" style="margin-left:6px">Go to Recipe</button>`
+      ys.innerHTML = !y.name ? `<b>First: set the strain on Recipe.</b> <a href="#recipe" style="margin-left:6px">Go to Recipe</a>`
         : miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : '<b>✓ Yeast plan complete.</b>';
     }
     const si = $('#strainInfo');
@@ -1155,7 +1155,7 @@ V.sheet = {
     const now = c.ok && c.planMl > 0 ? Math.round(c.planMl * 0.75 * 10) / 10 : 0;
     const salts = which => C.SALTS.filter(sl => (which === 'mash' ? c.mashS : c.spS)[sl.id] > 0).map(sl => `${esc(sl.name)} ${r((which === 'mash' ? c.mashS : c.spS)[sl.id], 1)} g`).join(', ') || 'none';
     const kv = (a, v) => `<tr><td>${a}</td><td class="num">${v}</td></tr>`;
-    return `<div class="head"><div><h1>Brew sheet: ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">${esc(b.style || '')} · brew date ${esc(b.date)} · plan values only</p></div><div class="row noprint"><button data-act="printShop">Print</button><a class="btnlink" href="#brewday" style="margin:0">Start brew day</a></div></div>
+    return `<div class="head"><div><h1>Brew sheet</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · ${b.style ? esc(b.style) + ' · ' : ''}brew date ${esc(b.date)} · plan values only</p></div><div class="row noprint"><button data-act="printShop">Print</button></div></div>
     ${!c.ok ? '<div class="warn">No grain bill yet.</div>' : ''}
     <div class="grid sheet">
       <section class="card"><h2>Targets</h2><table class="pm"><tbody>
@@ -1223,7 +1223,7 @@ V.brewday = {
   html() {
     const b = cur(), steps = bdSteps(b), i = Math.max(0, Math.min(steps.length - 1, +b.brewday.step || 0)), st = steps[i];
     return `<div class="bd">
-      <div class="head"><div><h1>Brew day</h1><p class="soft" style="margin:6px 0 0">${esc(b.name)} · step ${i + 1} of ${steps.length}</p></div>${b.status !== 'Brew day' && b.status === 'Planning' ? '<button data-act="setStatus" data-s="Brew day">Set status: Brew day</button>' : ''}</div>
+      <div class="head"><div><h1>Brew day</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · step ${i + 1} of ${steps.length}</p></div>${b.status !== 'Brew day' && b.status === 'Planning' ? '<button data-act="setStatus" data-s="Brew day">Set status: Brew day</button>' : ''}</div>
       <nav class="pills" aria-label="Steps">${steps.map((x, j) => `<button class="${j === i ? 'on' : ''} ${b.log.some(e => e.id.startsWith('bd-') && x.inputs.includes(e.id)) ? 'done' : ''}" data-act="bdGo" data-i="${j}" title="${esc(x.title)}">${j + 1}</button>`).join('')}</nav>
       <section class="card bdstep"><h2>${esc(st.title)}</h2>${st.body}${st.inputs ? `<div class="fields" style="margin-top:14px">${st.inputs}</div>` : ''}</section>
       <div class="row bdnav">${i > 0 ? `<button data-act="bdGo" data-i="${i - 1}">← Back</button>` : ''}${i < steps.length - 1 ? `<button class="pri" data-act="bdGo" data-i="${i + 1}">Next: ${esc(steps[i + 1].title)} →</button>` : `<button class="pri" data-act="bdFinish">Finish brew day → Fermentation</button>`}</div>
@@ -1236,8 +1236,8 @@ V.ferment = {
   html() {
     const b = cur(), y = b.yeast;
     const ent = b.log.filter(e => ['fermcheck', 'final', 'ferm'].includes(e.stage)).sort((a, c) => (a.t || '').localeCompare(c.t || ''));
-    return `<div class="head"><div><h1>Fermentation: ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Yeast log, gravity readings and packaging.</p></div>
-      <div class="row">${['Fermenting', 'Conditioning', 'On tap'].map(x => `<button class="${b.status === x ? 'pri' : ''}" data-act="setStatus" data-s="${x}">${x}</button>`).join('')}</div></div>
+    return `<div class="head"><div><h1>Fermentation</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · Yeast log, gravity readings and packaging.</p></div>
+      <div class="row">${['Fermenting', 'Conditioning', 'On tap'].map(x => `<button class="${b.status === x ? 'sel' : ''}" aria-pressed="${b.status === x}" data-act="setStatus" data-s="${x}">${x}</button>`).join('')}</div></div>
     <div class="g2">
       <section class="card"><h2>Yeast log</h2><div class="fields">
         <p class="wide">Pitch: target <b>${fmtU('temp', pitchTarget(b), 0)}</b>, actual <b>${y.log.pitchC !== '' && y.log.pitchC != null ? esc(fmtU('temp', y.log.pitchC, 1)) : '–'}</b> <span class="soft">(entered on Brew day)</span></p>
@@ -1306,14 +1306,14 @@ function shopText(b) {
 V.shop = {
   html() {
     const b = cur();
-    return `<div class="head"><div><h1>Shopping list</h1><p class="soft" style="margin:6px 0 0">${esc(b.name)}: derived from the recipe and the water plan. Items already in stock can be ticked off.</p></div>
+    return `<div class="head"><div><h1>Shopping list</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · Derived from the recipe and the water plan. Items already in stock can be ticked off.</p></div>
       <div class="row noprint"><button data-act="copyShop">Copy as text</button><button data-act="printShop">Print</button></div></div>
       <div id="shopOut"></div>`;
   },
   out() {
     const b = cur(), el = $('#shopOut'); if (!el) return;
     const groups = shopItems(b);
-    if (!groups.length) { el.innerHTML = `<div class="empty">${glass(6)}<h2>Empty list</h2><p class="soft">Add malts, hops and yeast on the Recipe page.</p><button class="pri" onclick="location.hash='recipe'">Open recipe</button></div>`; return; }
+    if (!groups.length) { el.innerHTML = `<div class="empty">${glass(6)}<h2>Empty list</h2><p class="soft">Add malts, hops and yeast on the Recipe page.</p><a href="#recipe">Go to Recipe</a></div>`; return; }
     const left = groups.reduce((a, g) => a + g.items.filter(it => !b.shop.have[it.key]).length, 0);
     el.innerHTML = `<p class="soft noprint">${left ? `${left} item${left > 1 ? 's' : ''} to buy` : 'All items in stock.'}</p><div class="grid">${groups.map(g => `<section class="card shop"><h2>${esc(g.title)}</h2><ul>
       ${g.items.map(it => `<li class="${b.shop.have[it.key] ? 'got' : ''}"><label><input type="checkbox" data-act="have" data-key="${esc(it.key)}" ${b.shop.have[it.key] ? 'checked' : ''}><span><b>${esc(it.name)}</b><span class="soft">${esc(it.note)}</span>${it.subs ? `<span class="soft subs">Also sold as / substitute: ${esc(it.subs)}</span>` : ''}</span><span class="num amt">${esc(it.amount)}</span></label></li>`).join('')}

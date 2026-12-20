@@ -155,6 +155,7 @@ The Method page is the canonical technical reference, written to ACS style (ACS 
 - **Nomenclature.** One table on the Method page: symbol, definition, unit. Every symbol in an equation appears there. Units in SI or the unit the app stores; display conversions are noted.
 - **Assumptions.** A numbered list on the Method page. A correlation whose primary source could not be traced says so.
 - **References.** Numbered in order of first citation, cited as superscripts, listed in ACS format with DOI or URL and access date for web sources. Practitioner sources (books, articles, websites) are cited as what they are; primary literature is cited where it exists. Constants in the code are checked against the cited source; any difference is stated.
+- **Input labels.** A field that enters an equation carries its symbol after the name, exactly as in the nomenclature ("Brewhouse efficiency, <i>η</i>"). The unit stays beside the input in the display unit (US or metric, % for fractions). Fields used only for warnings say so in the label ("Kettle capacity (boil-over check)"); descriptive fields carry no symbol and sit in a separate description card.
 - **This batch.** Each per-page section ends with a "This batch" table: quantity, equation number, value with unit. With missing inputs it states what is required and where it is entered, instead of an empty table.
 - **Math changes.** Changing an equation changes the code, its tests and this listing in the same pull request.
 

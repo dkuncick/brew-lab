@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.12.1';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -685,7 +685,7 @@ V.water = {
         <label>Planned dose<span class="unit">${inp('b.water.acidPlan', 'num', { d: 1, ph: 'recommended' })}<span>mL</span></span></label></div>
       </details>`)}
     ${step(6, 'Weigh-out list', `<div id="weighOut"></div>`)}
-    <details class="card" style="margin-top:18px;background:var(--panel);border-radius:14px;padding:6px 18px 14px"><summary>Show the working</summary><div id="work"></div></details>`;
+    <details class="card" style="margin-top:18px;background:var(--panel);border-radius:14px;padding:6px 18px 14px"><summary>Calculation details</summary><div id="work"></div></details>`;
   },
   out() {
     const b = cur(), c = calc(b), w = b.water;
@@ -725,6 +725,7 @@ V.water = {
       $('#ratio').textContent = `In the mash: Ca²⁺ ${r(c.ionsM.Ca, 0)} mg/L.${fam ? ' Shaded: style range; mark: target.' : ''}`;
     }
     // 5. Acid
+    g.hidden = !c.ok;
     if (!c.ok) { g.innerHTML = ''; $('#ph-sum').innerHTML = ''; $('#acidOut').innerHTML = `<p class="soft">Requires a grain bill (step 3).</p>`; }
     else {
       const lo = 5.0, hi = 6.0, pos = x => Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100));
@@ -768,7 +769,7 @@ V.water = {
     const pre = [!c.family && !d.target ? 'style' : null, !c.ok ? 'grain bill' : null].filter(Boolean);
     if (pre.length) st.innerHTML = `<b>First: set ${pre.join(' and ')} on Recipe.</b> <a href="#recipe" style="margin-left:6px">Go to Recipe</a>`;
     else st.innerHTML = miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : `<b>✓ Water plan complete.</b> Weigh-out list in step 6.`;
-    if (!c.ok) { $('#work').innerHTML = ''; return; }
+    if (!c.ok) { $('#work').innerHTML = '<p class="soft">Requires a grain bill (step 3). Shows the proton balance at the predicted mash pH: malt, water alkalinity, salts and acid.</p>'; return; }
     // working
     const T = c.terms;
     $('#work').innerHTML = `<p>Proton balance at the predicted pHₘ = ${r(c.pHp, 3)}. Positive Z means protons taken up [mEq].</p>

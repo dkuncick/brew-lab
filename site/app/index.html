@@ -162,7 +162,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .ionrow .fill{position:absolute;left:0;top:3px;bottom:3px;background:var(--malt2);border-radius:6px}
 .ionrow .band{position:absolute;top:-3px;bottom:-3px;background:var(--hopbg);border:1px solid var(--hop);border-radius:4px;opacity:.9}
 .gauge .phband{position:absolute;top:36px;height:24px;border:2px solid var(--ink);border-radius:6px;opacity:.55}
-table.style td{vertical-align:top;text-align:left}table.style td.num{white-space:nowrap}#styleOut table.style td:nth-child(2),#styleOut table.style td:nth-child(3){white-space:nowrap}#styleOut table.style td:nth-child(2),#styleOut table.style td:nth-child(3){text-align:right}
+table.style td{vertical-align:top}table.style td:not(.n){text-align:left}table.style td.num{white-space:nowrap}#styleOut table.style td:nth-child(2),#styleOut table.style td:nth-child(3){white-space:nowrap}#styleOut table.style td:nth-child(2),#styleOut table.style td:nth-child(3){text-align:right}
 .ionrow .tgt{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--hop);border-radius:2px}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .ionrow .fill{background:var(--onmalt2)}}
 :root[data-theme=dark] .ionrow .fill{background:var(--onmalt2)}
@@ -180,13 +180,16 @@ ul.weigh{list-style:none;padding:0;margin:8px 0}ul.weigh li{padding:6px 0;border
 .warn{background:var(--warnbg);color:var(--warn);border-radius:10px;padding:10px 14px;font-size:var(--fs-body);margin:8px 0}
 details{margin-top:12px}summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center;gap:8px;list-style:none}summary::-webkit-details-marker{display:none}summary::before{content:"";width:0;height:0;border-left:6px solid currentColor;border-top:5px solid transparent;border-bottom:5px solid transparent;transition:transform .15s}details[open]>summary::before{transform:rotate(90deg)}
 .eq{font-family:"Cambria Math","STIX Two Math","Times New Roman",serif;font-size:var(--fs-h3);background:var(--bg);padding:10px 14px;border-radius:8px;margin:8px 0;overflow-x:auto;white-space:nowrap}
+.eq{display:flex;align-items:baseline;gap:16px;white-space:normal}.eq>span:first-child{flex:1 1 auto;min-width:0}.eq .eqn{flex:none;margin-left:auto;padding-left:12px;font-style:normal}
+.nomt td.sym{font-family:"Cambria Math","STIX Two Math","Times New Roman",serif;white-space:nowrap}
+ol.refs,ol.assume{padding-left:1.6em;margin:0}ol.refs li,ol.assume li{margin:6px 0}ol.refs{overflow-wrap:anywhere}
 .nom{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;font-size:var(--fs-body)}
 .nom dt{font-family:"Cambria Math","STIX Two Math","Times New Roman",serif;font-size:var(--fs-body)}.nom dd{margin:0}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--malt);color:var(--onmalt);padding:8px 8px 8px 18px;border-radius:12px;display:flex;gap:10px;align-items:center;box-shadow:0 6px 24px var(--shadow);z-index:9}
 .toast{width:max-content;max-width:calc(100vw - 32px)}.toast span{min-width:0}
 .toast button{background:var(--onmalt);color:var(--malt);border:0;flex:none;white-space:nowrap}
 .loading{display:grid;place-items:center;height:60vh;color:var(--soft);font-size:var(--fs-body)}
-.pm td:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
+.pm td:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}.pm td.txt{text-align:left}
 .good{color:var(--hop);font-weight:600}.bad{color:var(--warn);font-weight:600}
 @media(max-width:800px){
  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;background:none}

@@ -121,6 +121,7 @@ No hard-coded colors in CSS or inline styles; `tests/style.test.js` enforces thi
 | Row remove (×) | Muted, 44px target, at the end of the row. Removal shows the undo bar. |
 | Undo bar | Toast at bottom center for 10 s, naming the item and amount, with an Undo button. Deletions that reach Google Drive wait for the window to close. |
 | Confirm | Only for deleting a whole batch (plus undo). |
+| Table | Numeric columns (values, ranges) right-aligned in both header and cells (`th.n`, `td.n`), tabular figures; text columns left-aligned. Units in the column header in square brackets, e.g. `[mg L⁻¹]`. Wide tables scroll sideways on phones. |
 | Touch targets | 44px minimum height for every control. |
 
 ## 6. Data ownership
@@ -145,7 +146,19 @@ One owner per input. Elsewhere the value is shown read-only with a link to its o
 - Labels are nouns ("Pitch temperature (actual)"); buttons are verbs ("Record reading").
 - One-line subtitles; detail goes in folded sections or the Method page.
 
-## 8. Process
+## 8. Equations and references
+
+The Method page is the canonical technical reference, written to ACS style (ACS Style Guide). Folded sections on other pages are titled "Method and equations" and repeat only the equations they use, with the same numbers.
+
+- **Numbering.** Every equation is defined once in `EQ_LIST` (app.js) and rendered with `eqn(key)`; its number comes from list order and is right-aligned in parentheses. Text and tables refer to equations by number through `eqNo(key)`, never a typed number.
+- **Typography.** Variables in italics, units, chemical symbols, function names and numerals upright (pH, SG, mg L⁻¹, Ca²⁺). Descriptive subscripts upright (V<sub>m</sub>), index subscripts italic (m<sub><i>i</i></sub>). Equations wrap on narrow screens; the number stays visible.
+- **Nomenclature.** One table on the Method page: symbol, definition, unit. Every symbol in an equation appears there. Units in SI or the unit the app stores; display conversions are noted.
+- **Assumptions.** A numbered list on the Method page. A correlation whose primary source could not be traced says so.
+- **References.** Numbered in order of first citation, cited as superscripts, listed in ACS format with DOI or URL and access date for web sources. Practitioner sources (books, articles, websites) are cited as what they are; primary literature is cited where it exists. Constants in the code are checked against the cited source; any difference is stated.
+- **This batch.** Each per-page section ends with a "This batch" table: quantity, equation number, value with unit. With missing inputs it states what is required and where it is entered, instead of an empty table.
+- **Math changes.** Changing an equation changes the code, its tests and this listing in the same pull request.
+
+## 9. Process
 
 - Every pull request is checked against this guide; a deviation is either fixed or listed under Known gaps.
 - A new component or exception is added here in the same pull request that introduces it.

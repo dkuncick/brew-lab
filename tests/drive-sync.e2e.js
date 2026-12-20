@@ -47,7 +47,7 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   const br = await chromium.launch();
   async function device(name) {
     const ctx = await br.newContext();
-    await ctx.addInitScript(() => sessionStorage.setItem('brewlab:browser', '1')); // skip the install welcome screen
+    await ctx.addInitScript(() => { sessionStorage.setItem('brewlab:browser', '1'); localStorage.setItem('brewlab:lastActive', String(Date.now())); }); // skip the install welcome screen and the launch splash
     const p = await ctx.newPage();
     p.on('pageerror', e => console.log(name, 'pageerror', e.message));
     await ctx.route('https://www.googleapis.com/**', handle);

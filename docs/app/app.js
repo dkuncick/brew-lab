@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.7.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -1502,12 +1502,27 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 
 // ---------- Boot ----------
 load(); render();
-// Launch splash: name and purpose for about 3 s on each open. Tap skips it; never shown over the
-// install or Connect Drive screen.
+// Launch splash: name, purpose and a pulsing pint until tapped; the beer then fills and the app
+// opens. Skipped when the app was in use within the last 30 min (removed by an inline script before
+// first paint) and never shown over the install or Connect Drive screen.
 (() => {
+  const KEY = 'brewlab:lastActive';
+  // Only real use counts: a reload without a tap or key press (such as an update) leaves it unchanged.
+  let t = 0, used = false; const mark = () => { used = true; const n = Date.now(); if (n - t > 15000) { t = n; try { localStorage.setItem(KEY, String(n)); } catch { } } };
+  addEventListener('pointerdown', mark, true); addEventListener('keydown', mark, true);
+  document.addEventListener('visibilitychange', () => { if (used) { t = 0; mark(); } });
   const sp = $('#splash'); if (!sp) return;
-  const done = () => { if (!sp.isConnected) return; sp.classList.add('out'); setTimeout(() => sp.remove(), 550); };
   if (welcomeMode()) { sp.remove(); return; }
-  sp.addEventListener('pointerdown', done); setTimeout(done, 3000);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let going = false;
+  const go = () => {
+    if (going) return; going = true;
+    const out = () => { sp.classList.add('out'); setTimeout(() => sp.remove(), still ? 0 : 320); };
+    if (still) return out();
+    sp.classList.add('fill'); setTimeout(out, 600);
+  };
+  sp.addEventListener('click', go);
+  const key = e => { if (!sp.isConnected) return removeEventListener('keydown', key); if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
+  addEventListener('keydown', key);
 })();
 }

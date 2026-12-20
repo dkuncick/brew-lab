@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.9.2';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -570,7 +570,8 @@ V.batches = {
 V.recipe = {
   html() {
     const b = cur(), c = calc(b);
-    return `<div class="hero"><div id="glassBox">${glass(c.grav.srm)}</div><div>
+    return `<p class="soft" style="margin:0 0 14px">Starting point for each batch: name and style, then grain bill, mash and hops. OG, color and IBU update live. Water and Yeast build on these values.</p>
+    <div class="hero"><div id="glassBox">${glass(c.grav.srm)}</div><div>
       <input class="title" data-k="b.name" data-kind="text" id="f-b-name" value="${esc(b.name)}" aria-label="Batch name">
       <div class="fields" style="margin-top:10px">
         <label>Style${inp('b.style', 'text', { ph: 'e.g. Altbier' })}</label>

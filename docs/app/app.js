@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -240,11 +240,20 @@ function load() {
 
 // ---------- Toast with undo ----------
 let toastT = null;
+const UNDO_MS = 10000; // undo window for deletions
+// Row removal with undo: the row returns to the same position with the same values. Undo is an
+// ordinary edit of the current batch, so Drive sync treats it like any other change.
+function removeRow(b, get, i, label) {
+  const id = b.id, x = get(b).splice(i, 1)[0]; if (!x) return;
+  save('batches/' + id); render();
+  toast(`Removed ${label(x)}`, () => { const bb = S.batches[id]; if (!bb) return; const a = get(bb); a.splice(Math.min(i, a.length), 0, x); save('batches/' + id); render(); });
+}
+const amt = (k, x) => +x > 0 ? ` (${fmtU(k, +x)})` : '';
 function toast(msg, undo, label = 'Undo', sticky = false) {
   const el = $('#toast');
   el.innerHTML = `<div class="toast" role="status"><span>${esc(msg)}</span>${undo ? `<button id="undo">${esc(label)}</button>` : ''}</div>`;
   if (undo) $('#undo').onclick = () => { undo(); el.innerHTML = ''; };
-  clearTimeout(toastT); if (!sticky) toastT = setTimeout(() => el.innerHTML = '', 7000);
+  clearTimeout(toastT); if (!sticky) toastT = setTimeout(() => el.innerHTML = '', undo ? UNDO_MS : 7000);
 }
 
 // ---------- Calculation for the current batch ----------
@@ -382,12 +391,17 @@ const ACT = {
   open(t) { selectBatch(t.dataset.id); go(defaultView(cur())); },
   dupBatch(t, b) { const n = structuredClone(b); n.id = uid(); n.name = b.name + ' (copy)'; n.log = []; n.tasting = ''; n.status = 'Planning'; n.date = localDate(); n.created = new Date().toISOString(); S.batches[n.id] = n; selectBatch(n.id); save('batches/' + n.id); render(); toast('Batch copied with an empty notebook'); },
   delBatch(t, b) {
-    const copy = structuredClone(b); delete S.batches[b.id]; save('batches/' + b.id);
+    if (!confirm(`Delete “${b.name}”? Undo stays available for 10 seconds.`)) return;
+    const key = 'batch:' + b.id, path = 'batches/' + b.id;
+    clearTimeout(pend[path]); delete pend[path];
+    const copy = structuredClone(b), m = Store.remove(key, UNDO_MS + 2000); // Drive copy kept until the undo window closes
+    delete S.batches[b.id];
     selectBatch(Object.keys(S.batches)[0] || null); go('batches');
-    toast(`Deleted “${copy.name}”`, () => { S.batches[copy.id] = copy; save('batches/' + copy.id); selectBatch(copy.id); render(); });
+    setTimeout(() => scheduleSync(0), UNDO_MS + 2500);
+    toast(`Deleted “${copy.name}”`, () => { S.batches[copy.id] = copy; Store.restore(key, JSON.parse(JSON.stringify(copy)), m); selectBatch(copy.id); render(); scheduleSync(); });
   },
   addGrain(t, b) { const m = S.malts[0]; b.grains.push({ ...structuredClone(m), maltId: m.id, gid: uid(), kg: 0 }); save('batches/' + b.id); render(); const ins = document.querySelectorAll('[data-k$=".kg"]'); ins[ins.length - 1]?.focus(); },
-  delGrain(t, b) { const i = +t.dataset.i; const g = b.grains.splice(i, 1)[0]; save('batches/' + b.id); render(); toast(`Removed ${g.name}`, () => { b.grains.splice(i, 0, g); save('batches/' + b.id); render(); }); },
+  delGrain(t, b) { removeRow(b, bb => bb.grains, +t.dataset.i, g => `${g.name}${amt('mass', g.kg)}`); },
   units(t) { S.settings.units = t.dataset.u; save('app/settings'); render(); },
   useStyle(t, b) {
     const c = calc(b); if (!c.family) return;
@@ -407,7 +421,7 @@ const ACT = {
     if (qty !== 'note' && value === '') { $('#lv').focus(); return; }
     b.log.push(entry); logEdited = false; lastLog = { stage: entry.stage, qty }; save('batches/' + b.id); render(); toast('Entry recorded');
   },
-  delLog(t, b) { const i = b.log.findIndex(e => e.id === t.dataset.id); const e = b.log.splice(i, 1)[0]; save('batches/' + b.id); render(); toast('Entry deleted', () => { b.log.push(e); save('batches/' + b.id); render(); }); },
+  delLog(t, b) { const i = b.log.findIndex(e => e.id === t.dataset.id); if (i < 0) return; removeRow(b, bb => bb.log, i, e => `${stageName(e.stage)} entry${e.qty && e.qty !== 'note' ? ` (${(QTYS.find(q => q[0] === e.qty) || ['', e.qty])[1]} ${fmtLog(e)})` : ''}`); },
   recordTrim(t, b) {
     const c = calc(b), meas = +b.water.trimPH; if (!isFinite(meas) || !meas) return;
     b.log.push({ id: uid(), t: localDT(), stage: 'mash15', qty: 'pH', value: meas, sampleC: '', note: 'From brew-day trim' });
@@ -457,11 +471,11 @@ const ACT = {
     toast(steps.length ? `Starter: ${steps.map(s => s.L + ' L').join(' + ')}` : 'No starter needed for this pitch.');
   },
   addStep(t, b) { const st = b.yeast.starter.steps; st.push({ L: st.length ? st[st.length - 1].L : 1, sg: 1.037, air: S.eq.stirPlate === false ? 'shake' : 'stir' }); b.yeast.starter.use = true; save('batches/' + b.id); render(); },
-  delStep(t, b) { const i = +t.dataset.i; const x = b.yeast.starter.steps.splice(i, 1)[0]; save('batches/' + b.id); render(); toast('Step removed', () => { b.yeast.starter.steps.splice(i, 0, x); save('batches/' + b.id); render(); }); },
+  delStep(t, b) { const i = +t.dataset.i; removeRow(b, bb => bb.yeast.starter.steps, i, x => `starter step ${i + 1}${amt('vol', x.L)}`); },
   addHop(t, b) { b.hops.push({ gid: uid(), name: '', alpha: '', g: '', use: 'Boil', min: 60 }); save('batches/' + b.id); render(); const ins = document.querySelectorAll('[data-k^="b.hops."][data-k$=".name"]'); ins[ins.length - 1]?.focus(); },
-  delHop(t, b) { const i = +t.dataset.i; const h = b.hops.splice(i, 1)[0]; save('batches/' + b.id); render(); toast(`Removed ${h.name || 'hop'}`, () => { b.hops.splice(i, 0, h); save('batches/' + b.id); render(); }); },
+  delHop(t, b) { removeRow(b, bb => bb.hops, +t.dataset.i, h => `${h.name || 'hop'}${+h.g > 0 ? ` (${r(+h.g, 0)} g${h.use ? ', ' + h.use + (h.use === 'Boil' && h.min !== '' ? ' ' + h.min + ' min' : '') : ''})` : ''}`); },
   addExtra(t, b) { b.extras.push({ gid: uid(), name: '', qty: '', unit: '' }); save('batches/' + b.id); render(); const ins = document.querySelectorAll('[data-k^="b.extras."][data-k$=".name"]'); ins[ins.length - 1]?.focus(); },
-  delExtra(t, b) { const i = +t.dataset.i; const x = b.extras.splice(i, 1)[0]; save('batches/' + b.id); render(); toast(`Removed ${x.name || 'item'}`, () => { b.extras.splice(i, 0, x); save('batches/' + b.id); render(); }); },
+  delExtra(t, b) { removeRow(b, bb => bb.extras, +t.dataset.i, x => `${x.name || 'item'}${x.qty !== '' && x.qty != null ? ` (${x.qty}${x.unit ? ' ' + x.unit : ''})` : ''}`); },
   have(t, b) { b.shop.have[t.dataset.key] = t.checked; save('batches/' + b.id); refresh(); },
   async copyShop(t, b) { try { await navigator.clipboard.writeText(shopText(b)); toast('Shopping list copied'); } catch (e) { toast('Copy failed. Use Print instead.'); } },
   printShop() { print(); },

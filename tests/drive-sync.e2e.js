@@ -89,8 +89,33 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   console.log('B batches after conflict sync:', await names(B));
   // delete on A
   await A.evaluate(() => location.hash = 'batches'); await A.waitForTimeout(200);
-  await A.click('.bcard >> nth=0'); await A.waitForTimeout(200); await A.click('text=Delete this batch'); await A.waitForTimeout(600);
+  A.on('dialog', d => d.accept());
+  // Undo within the window: the batch returns, keeps its Drive file, and no copy appears.
+  await A.click('.bcard >> nth=0'); await A.waitForTimeout(200);
+  const undoName = await A.inputValue('#f-b-name'); const before = await names(A);
+  const keysOf = () => A.evaluate(() => Store.keys().filter(k => k.startsWith('batch:')));
+  const k0 = await keysOf();
+  await A.click('text=Delete this batch'); await A.waitForTimeout(300);
+  const k1 = await keysOf(); const uKey = k0.find(k => !k1.includes(k));
+  const fileOf = key => Object.values(files).filter(f => f.appProperties?.key === key && f.name.endsWith('.json'));
   await syncNow(A); await A.waitForTimeout(800);
+  const midNames = await names(A), midTrashed = fileOf(uKey).some(f => f.trashed);
+  await A.click('#undo'); await A.waitForTimeout(300); await syncNow(A); await A.waitForTimeout(800);
+  const afterUndo = await names(A), copies = fileOf(uKey).filter(f => !f.trashed).length;
+  console.log('undo:', undoName, 'mid', midNames.includes(undoName), 'midTrashed', midTrashed, 'after', afterUndo.includes(undoName), 'files', copies);
+  if (midNames.includes(undoName) || midTrashed || !afterUndo.includes(undoName) || copies !== 1 || afterUndo.length !== before.length) { console.error('UNDO DELETE FAILED'); process.exitCode = 1; }
+  // Delete for good: the Drive file is trashed only after the undo window.
+  await A.evaluate(() => location.hash = 'batches'); await A.waitForTimeout(200);
+  await A.click('.bcard >> nth=0'); await A.waitForTimeout(200);
+  const delName = await A.inputValue('#f-b-name'); const d0 = await keysOf();
+  await A.click('text=Delete this batch'); await A.waitForTimeout(600);
+  const d1 = await keysOf(); const dKey = d0.find(k => !d1.includes(k));
+  await syncNow(A); await A.waitForTimeout(800);
+  const early = fileOf(dKey).some(f => f.trashed);
+  await A.waitForTimeout(12500); await syncNow(A); await A.waitForTimeout(800);
+  const late = Object.values(files).filter(f => f.appProperties?.key === dKey && !f.trashed).length;
+  console.log('delete:', delName, 'trashed during window', early, 'untrashed after', late);
+  if (early || late) { console.error('DEFERRED DELETE FAILED'); process.exitCode = 1; }
   await syncNow(B); await B.waitForTimeout(800);
   console.log('after delete A:', await names(A), 'B:', await names(B));
   console.log('Drive:', Object.values(files).map(f => `${f.name}${f.trashed ? ' (trashed)' : ''}`));

@@ -114,7 +114,10 @@ button.pri{background:var(--malt);color:var(--onmalt);border-color:var(--malt)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) button.pri{background:var(--onmalt);color:var(--malt)}}
 :root[data-theme=dark] button.pri{background:var(--onmalt);color:var(--malt)}
 button.ghost{border-color:transparent;background:transparent;color:var(--soft)}
-button.x{min-width:44px;padding:0;border-color:transparent;background:transparent;color:var(--soft);font-size:20px}
+button.x{min-width:44px;min-height:44px;padding:0;border-color:transparent;background:transparent;color:var(--soft);opacity:.45;font-size:17px;line-height:1}
+button.x:focus-visible{opacity:1;color:var(--warn)}
+@media (hover:hover){button.x:hover{opacity:1;color:var(--warn)}}
+td:has(>button.x){width:56px;padding-left:16px;text-align:right}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%}
@@ -165,7 +168,8 @@ details{margin-top:12px}summary{cursor:pointer;font-weight:600;min-height:44px;d
 .nom{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;font-size:15px}
 .nom dt{font-family:"Cambria Math","STIX Two Math","Times New Roman",serif;font-size:17px}.nom dd{margin:0}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--malt);color:var(--onmalt);padding:8px 8px 8px 18px;border-radius:12px;display:flex;gap:10px;align-items:center;box-shadow:0 6px 24px #0004;z-index:9}
-.toast button{background:var(--onmalt);color:var(--malt);border:0}
+.toast{width:max-content;max-width:calc(100vw - 32px)}.toast span{min-width:0}
+.toast button{background:var(--onmalt);color:var(--malt);border:0;flex:none;white-space:nowrap}
 .loading{display:grid;place-items:center;height:60vh;color:var(--soft);font-size:18px}
 .pm td:nth-child(n+2){text-align:right;font-variant-numeric:tabular-nums}
 .good{color:var(--hop);font-weight:600}.bad{color:var(--warn);font-weight:600}

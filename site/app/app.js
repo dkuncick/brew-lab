@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.9.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -296,6 +296,7 @@ function calc(b) {
     out.planMl = w.acidPlan == null || w.acidPlan === '' ? Math.round(out.recMl * 10) / 10 : +w.acidPlan;
     out.planMmol = out.planMl * acid.mmolPerUnit;
     out.pH0 = C.predictPH(m, 0, acid.kind);
+    out.pHg = C.predictPH({ ...m, Ca: src.Ca, Mg: src.Mg, sodaMmol: 0, limeMmol: 0 }, 0, acid.kind); // grist in source water only
     out.pHp = C.predictPH(m, out.planMmol, acid.kind);
     out.fa = C.acidFrac(acid.kind, tgt);
     out.beta = C.beta(m, tgt, out.planMmol, acid.kind);
@@ -307,6 +308,15 @@ function calc(b) {
   if (v.mashFill > (+eq.mashTunL || Infinity)) out.warn.push(`The mash needs about ${fmtU('vol', v.mashFill)} of space, more than the ${fmtU('vol', +eq.mashTunL)} mash tun.`);
   if (v.preHot > (+eq.kettleL || Infinity) * 0.85) out.warn.push(`Pre-boil volume ${fmtU('vol', v.preHot)} is above 85% of the ${fmtU('vol', +eq.kettleL)} kettle. Boil-over risk.`);
   return out;
+}
+// Step state for the Water page. Grist and source are derived; target, salts and acid are confirmed actions.
+function waterDone(b, c) {
+  const w = b.water, dn = w.done || {};
+  const src = c.src, srcOk = w.source !== 'custom' || ['Ca', 'Mg', 'Na', 'Cl', 'SO4', 'alk'].some(k => +src[k] > 0);
+  const salts = !!dn.salts || (w.mode === 'manual' && C.SALTS.some(s => +w.manual[s.id] > 0));
+  const o = { source: srcOk, target: !!dn.target || w.preset !== 'bal', grist: !!c.ok, salts, acid: !!dn.acid && !!c.ok };
+  o.all = o.source && o.target && o.grist && o.salts && o.acid;
+  return o;
 }
 const latest = (b, stage, qty) => b.log.filter(e => e.stage === stage && e.qty === qty && e.value !== '' && e.value != null).sort((a, c) => (c.t || '').localeCompare(a.t || ''))[0];
 
@@ -345,6 +355,7 @@ document.addEventListener('input', e => {
   const rest = k.split('.').slice(1).join('.');
   if (!ROOTS[root]()) return;
   setP(ROOTS[root](), rest, v);
+  if (root === 'b') { const dn = (cur().water.done ??= {}); if (rest.startsWith('water.target.') || rest === 'water.mashPH') dn.target = true; if (rest === 'water.acidPlan' && v !== '') dn.acid = true; if (rest.startsWith('water.manual.')) dn.salts = true; }
   if (root === 'malts') { const i = +rest.split('.')[0]; const f = rest.split('.')[1]; if (['pHDI', 'b'].includes(f)) S.malts[i].src = 'measured'; }
   save(DOCS[root]());
   if (el.tagName === 'SELECT' || el.dataset.rerender) render(); else refresh();
@@ -406,12 +417,14 @@ const ACT = {
   useStyle(t, b) {
     const c = calc(b); if (!c.family) return;
     const old = structuredClone(b.water.target), oldPH = b.water.mashPH, oldP = b.water.preset;
-    b.water.target = Styles.targets(c.family); b.water.preset = 'custom'; b.water.mashPH = +Styles.mid(c.family.r.pH).toFixed(2);
+    b.water.target = Styles.targets(c.family); b.water.preset = 'custom'; b.water.mashPH = +Styles.mid(c.family.r.pH).toFixed(2); (b.water.done ??= {}).target = true;
     save('batches/' + b.id); render();
     toast(`Targets set from ${c.family.name}`, () => { b.water.target = old; b.water.mashPH = oldPH; b.water.preset = oldP; save('batches/' + b.id); render(); });
   },
   useRec(t, b) { b.water.acidPlan = null; save('batches/' + b.id); render(); },
-  addSoda(t, b) { b.water.soda = Math.round(+t.dataset.g * 10) / 10; save('batches/' + b.id); render(); },
+  solveSalts(t, b) { b.water.mode = 'auto'; (b.water.done ??= {}).salts = true; save('batches/' + b.id); render(); },
+  acceptAcid(t, b) { b.water.acidPlan = null; (b.water.done ??= {}).acid = true; save('batches/' + b.id); render(); },
+  addSoda(t, b) { b.water.soda = Math.round(+t.dataset.g * 10) / 10; (b.water.done ??= {}).acid = true; save('batches/' + b.id); render(); },
   addLog(t, b) {
     const g = id => $('#' + id)?.value ?? '';
     const qty = g('lq'), kind = qty === 'temp' ? 'temp' : qty === 'vol' ? 'vol' : null;
@@ -530,7 +543,7 @@ document.addEventListener('change', e => {
     save('batches/' + b.id); render();
   }
   if (el.dataset?.act === 'salt') { const b = cur(); const s = new Set(b.water.enabled); el.checked ? s.add(el.value) : s.delete(el.value); b.water.enabled = [...s]; save('batches/' + b.id); refresh(); }
-  if (el.dataset?.act === 'preset') { const b = cur(), p = PRESETS.find(x => x.id === el.value); b.water.preset = el.value; if (p) b.water.target = { ...p.t }; save('batches/' + b.id); render(); }
+  if (el.dataset?.act === 'preset') { const b = cur(), p = PRESETS.find(x => x.id === el.value); b.water.preset = el.value; if (p) b.water.target = { ...p.t }; (b.water.done ??= {}).target = true; save('batches/' + b.id); render(); }
   if (el.dataset?.act === 'kind') { const m = S.malts[+el.dataset.i]; m.kind = el.value; if (m.src === 'est') Object.assign(m, C.estimateMalt(m.kind, m.L)); if (m.kind === 'acid' && !m.acidPct) m.acidPct = 3; save('app/malts'); render(); }
 });
 
@@ -625,84 +638,120 @@ V.recipe = {
 // ----- Water -----
 const IONLAB = { Ca: 'Ca²⁺', Mg: 'Mg²⁺', Na: 'Na⁺', Cl: 'Cl⁻', SO4: 'SO₄²⁻', HCO3: 'HCO₃⁻' };
 V.water = {
+  // Straight-line flow: each step shows ✓ when done; the status line names what is missing.
   html() {
     const b = cur(), w = b.water;
-    return `<div class="head"><div><h1>Water for ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Salt additions, predicted mash pH and acid dose for the target pH.</p></div></div>
-    <section class="card" style="margin-bottom:18px"><div class="row" style="justify-content:space-between;align-items:flex-start">
-      <div><h2>Mash pH</h2><p class="soft">At room temperature (20–25 °C sample).</p></div>
-      <label style="width:150px">Target pHₘ${inp('b.water.mashPH', 'num', { step: '0.01', d: 2 })}</label></div>
-      <div class="gauge" id="gauge"></div><div id="ph-sum" class="kpis" style="margin-top:12px"></div></section>
-    <div class="g2">
-      <section class="card"><h2>Ion targets</h2>
-        <div class="fields">
-          <label>Source water${sel('b.water.source', [['ro', 'RO water'], ['di', '18 MΩ·cm DI'], ['custom', 'Tap or custom (Equipment page)']], w.source)}</label>
-          <label>Starting point<select id="f-preset" data-act="preset">${PRESETS.map(p => `<option value="${p.id}" ${p.id === w.preset ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="custom" ${w.preset === 'custom' ? 'selected' : ''}>Custom</option></select></label>
-        </div>
+    const step = (n, title, body) => `<section class="card wstep" id="ws${n}"><h2><span class="sn">${n}</span><span class="st">${title}</span><span class="ck" id="ck${n}" aria-label="Not done"></span></h2>${body}</section>`;
+    return `<div class="head"><div><h1>Water for ${esc(b.name)}</h1><p class="soft" style="margin:6px 0 0">Six steps from source water to a weigh-out list. Values update as each step is filled in.</p></div></div>
+    <div class="wstatus" id="wstatus" role="status"></div>
+    ${step(1, 'Source water', `<div class="fields"><label>Source${sel('b.water.source', [['ro', 'RO water'], ['di', '18 MΩ·cm DI'], ['custom', 'Tap or custom (Equipment page)']], w.source)}</label></div><p class="soft" id="srcOut" style="margin-top:8px"></p>`)}
+    ${step(2, 'Target profile for the style', `<div id="styleOut"></div>
+      <details style="margin-top:12px"><summary>Edit targets</summary>
+        <div class="fields" style="margin-top:10px"><label>Starting point<select id="f-preset" data-act="preset">${PRESETS.map(p => `<option value="${p.id}" ${p.id === w.preset ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="custom" ${w.preset === 'custom' ? 'selected' : ''}>Custom</option></select></label>
+        <label>Target mash pH${inp('b.water.mashPH', 'num', { step: '0.01', d: 2 })}</label></div>
         <div class="fields" style="margin-top:12px">${C.IONS.map(k => fld(IONLAB[k], 'b.water.target.' + k, 'num', { u: 'mg/L', d: 0 })).join('')}</div>
-        <p class="soft" style="margin-top:8px">Starting points are brewing heuristics from historical water and the literature, not derivations. Calibrate against notebook data.</p>
-        <h3 style="margin-top:16px">Resulting water <span class="soft" style="font:500 14px Barlow">(all water; green tick = target)</span></h3><div id="ions"></div><div id="ratio" class="soft"></div>
-      </section>
-      <section class="card"><h2>Salt additions</h2>
-        <div class="fields">
+        <p class="soft" style="margin-top:8px">Starting points are brewing heuristics, not derivations. Calibrate against notebook data.</p>
+      </details>`)}
+    ${step(3, 'Grist check', `<div id="gristOut"></div>`)}
+    ${step(4, 'Salts', `<div id="saltCta"></div><div id="saltOut"></div>
+      <details style="margin-top:12px"><summary>Salt options</summary>
+        <div class="fields" style="margin-top:10px">
           <label>Method${sel('b.water.mode', [['auto', 'Solve for targets'], ['manual', 'Manual (grams)']], w.mode)}</label>
           <label>Where salts go${sel('b.water.split', [['volume', 'Split mash and sparge by volume'], ['mash', 'All in the mash']], w.split)}</label>
         </div>
         ${w.mode === 'auto' ? `<p style="margin:12px 0 4px" class="soft">Salts the solver may use:</p><div class="row">${C.SALTS.filter(s => !s.alkali).map(s => `<label class="row" style="flex-direction:row;gap:6px;color:var(--ink)"><input type="checkbox" data-act="salt" value="${s.id}" ${w.enabled.includes(s.id) ? 'checked' : ''} style="width:20px;min-height:20px">${esc(s.name)}</label>`).join('')}</div>`
         : `<div class="fields" style="margin-top:12px">${C.SALTS.filter(s => !s.alkali).map(s => fld(s.name, 'b.water.manual.' + s.id, 'num', { u: 'g', d: 1 })).join('')}</div>`}
         <div class="fields" style="margin-top:12px">${fld('Baking soda (mash)', 'b.water.soda', 'num', { u: 'g', d: 1 })}${fld('Slaked lime (mash)', 'b.water.lime', 'num', { u: 'g', d: 1 })}</div>
-        <div class="scroll" style="margin-top:14px"><table id="salts"></table></div>
-      </section>
-    </div>
-    <div class="g2" style="margin-top:18px">
-      <section class="card"><h2>Acid</h2>
-        <div class="fields"><label>Acid${sel('b.water.acid', C.ACIDS.map(a => [a.id, a.name]), w.acid)}</label>
+      </details>`)}
+    ${step(5, 'Acid', `<div class="gauge" id="gauge"></div><div id="ph-sum" class="kpis" style="margin-top:12px"></div>
+      <div id="acidOut" style="margin-top:14px"></div>
+      <details style="margin-top:12px"><summary>Acid options</summary>
+        <div class="fields" style="margin-top:10px"><label>Acid${sel('b.water.acid', C.ACIDS.map(a => [a.id, a.name]), w.acid)}</label>
         <label>Planned dose<span class="unit">${inp('b.water.acidPlan', 'num', { d: 1, ph: 'recommended' })}<span>mL</span></span></label></div>
-        <div id="acidOut" style="margin-top:12px"></div>
-      </section>
-      <section class="card"><h2>Style guidance</h2><div id="styleOut"></div></section>
-    </div>
+      </details>`)}
+    ${step(6, 'Weigh-out list', `<div id="weighOut"></div>`)}
     <details class="card" style="margin-top:18px;background:var(--panel);border-radius:14px;padding:6px 18px 14px"><summary>Show the working</summary><div id="work"></div></details>`;
   },
   out() {
     const b = cur(), c = calc(b), w = b.water;
     const g = $('#gauge'); if (!g) return;
-    if (!c.ok) {
-      g.innerHTML = ''; $('#ph-sum').innerHTML = `<p class="soft">Mash pH prediction requires a grain bill (Recipe page).</p>`;
-    } else {
+    const d = waterDone(b, c);
+    // 1. Source
+    const src = c.src;
+    $('#srcOut').textContent = w.source === 'custom'
+      ? (d.source ? `Ca²⁺ ${r(src.Ca, 0)}, Mg²⁺ ${r(src.Mg, 0)}, Na⁺ ${r(src.Na, 0)}, Cl⁻ ${r(src.Cl, 0)}, SO₄²⁻ ${r(src.SO4, 0)} mg/L; alkalinity ${r(src.alk, 0)} ppm as CaCO₃.` : 'No ion values yet: enter the water report on the Equipment page.')
+      : `${w.source === 'di' ? 'DI' : 'RO'} water: all ions taken as 0 mg/L. Total ${fmtU('vol', c.v.total)} (mash ${fmtU('vol', c.v.mash)}, sparge ${fmtU('vol', c.v.sparge)}).`;
+    // 2. Target
+    V.water.style(b, c, d);
+    // 3. Grist
+    const gr = $('#gristOut');
+    if (!c.ok) gr.innerHTML = `<p>Mash pH prediction requires a grain bill. <a href="#recipe">Recipe page</a></p>`;
+    else {
+      const p0 = c.pHg, gap = p0 - c.tgt;
+      gr.innerHTML = `<div class="kpis"><div class="kpi"><b class="num">${r(p0, 2)}</b><span>Grist in ${w.source === 'custom' ? 'source' : w.source === 'di' ? 'DI' : 'RO'} water, no salts or acid</span></div><div class="kpi"><b class="num">${r(c.tgt, 2)}</b><span>Target mash pH</span></div></div>
+        <p style="margin-top:10px">${Math.abs(gap) < 0.03 ? 'Grist alone lands on the target.' : gap > 0 ? `Grist alone is ${r(gap, 2)} above the target: calcium from the salts and then acid bring it down.` : `Grist alone is ${r(-gap, 2)} below the target: dark or acidic malts; step 5 shows the alkali needed.`}</p>
+        <p class="soft">${b.grains.length} malts, ${fmtU('mass', c.kg)}; mash water ${fmtU('vol', c.v.mash)}.</p>`;
+    }
+    // 4. Salts
+    const rows = C.SALTS.filter(s => c.salts[s.id] > 0), t = w.target;
+    $('#saltCta').innerHTML = d.salts ? '' : `<p>${w.mode === 'auto' ? 'Gypsum, calcium chloride and Epsom salt (and table salt if allowed) fitted to the step 2 targets by least squares.' : 'Manual grams are entered under Salt options.'}</p>${w.mode === 'auto' ? `<button class="pri" data-act="solveSalts"${d.target ? '' : ' disabled'}>Solve salts</button>${d.target ? '' : ' <span class="soft">Set the target profile first (step 2).</span>'}` : ''}`;
+    if (!d.salts) $('#saltOut').innerHTML = '';
+    else {
+      const res = C.IONS.map(k => { const v = c.ionsT[k] || 0, tg = +t[k] || 0, dv = Math.round(v) - Math.round(tg); return `<tr><td>${IONLAB[k]}</td><td class="n">${r(tg, 0)}</td><td class="n">${r(v, 0)}</td><td class="n ${Math.abs(dv) <= Math.max(5, tg * 0.1) ? 'good' : 'bad'}">${dv > 0 ? '+' : ''}${dv}</td></tr>`; }).join('');
+      const ratT = +t.Cl > 0 ? +t.SO4 / +t.Cl : NaN, ratR = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
+      $('#saltOut').innerHTML = `<div class="scroll"><table class="pm">${rows.length ? `<thead><tr><th>Salt</th><th class="n">Total</th><th class="n">Mash</th><th class="n">Sparge</th></tr></thead><tbody>${rows.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="n"><b>${r(c.salts[s.id], 1)} g</b></td><td class="n">${r(c.mashS[s.id], 1)} g</td><td class="n">${r(c.spS[s.id], 1)} g</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td class="soft">Water</td><td class="n soft">${fmtU('vol', c.v.total)}</td><td class="n soft">${fmtU('vol', c.v.mash)}</td><td class="n soft">${fmtU('vol', c.v.sparge)}</td></tr></tfoot>` : `<tbody><tr><td class="soft">No salts needed for these targets.</td></tr></tbody>`}</table></div>
+        <h3 style="margin-top:14px">Result versus target <span class="soft" style="font:500 14px Barlow">(all water, mg/L)</span></h3>
+        <div class="scroll"><table class="pm"><thead><tr><th>Ion</th><th class="n">Target</th><th class="n">Result</th><th class="n">Δ</th></tr></thead><tbody>${res}
+        <tr><td>SO₄²⁻ : Cl⁻</td><td class="n">${isFinite(ratT) ? r(ratT, 2) : '–'}</td><td class="n">${isFinite(ratR) ? r(ratR, 2) : '–'}</td><td></td></tr></tbody></table></div>
+        <div id="ions" style="margin-top:12px"></div><p class="soft" id="ratio"></p>`;
+      const fam = c.family, band = k => fam ? (fam.r[k] || Styles.CAPS[k]) : null;
+      $('#ions').innerHTML = [...C.IONS, 'HCO3'].map(k => { const v = c.ionsT[k] || 0, tg = +t[k], bd = band(k); const mx = Math.max(v, tg || 0, bd ? bd[1] : 0, 1) * 1.15; const inB = bd && v >= bd[0] - 0.5 && v <= bd[1] + 0.5; return `<div class="ionrow"><b>${IONLAB[k]}</b><div class="track">${bd ? `<div class="band" style="left:${bd[0] / mx * 100}%;width:${(bd[1] - bd[0]) / mx * 100}%" title="Style range ${bd[0]}–${bd[1]} mg/L"></div>` : ''}<div class="fill ${bd ? (inB ? 'in' : 'out') : ''}" style="width:${v / mx * 100}%"></div>${tg ? `<div class="tgt" style="left:${tg / mx * 100}%"></div>` : ''}</div><span class="num">${r(v, 0)} ${tg ? `<span class="soft">/ ${r(tg, 0)}</span>` : ''} mg/L</span></div>`; }).join('');
+      $('#ratio').textContent = `In the mash: Ca²⁺ ${r(c.ionsM.Ca, 0)} mg/L.${fam ? ' Shaded: style range; mark: target.' : ''}`;
+    }
+    // 5. Acid
+    if (!c.ok) { g.innerHTML = ''; $('#ph-sum').innerHTML = ''; $('#acidOut').innerHTML = `<p class="soft">Requires a grain bill (step 3).</p>`; }
+    else {
       const lo = 5.0, hi = 6.0, pos = x => Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100));
-      const meas = latest(b, 'mash15', 'pH');
-      const fr = c.family?.r.pH;
+      const meas = latest(b, 'mash15', 'pH'), fr = c.family?.r.pH;
       let h = `<div class="bar"></div>` + (fr ? `<div class="phband" style="left:${pos(fr[0])}%;width:${pos(fr[1]) - pos(fr[0])}%" title="Style range"></div>` : '') + [5.0, 5.2, 5.4, 5.6, 5.8, 6.0].map(x => `<span class="tk" style="left:${pos(x)}%">${x.toFixed(1)}</span>`).join('');
       h += `<span class="mk up" style="left:${pos(c.tgt)}%">Target ${r(c.tgt, 2)}<i style="background:var(--hop)"></i></span>`;
       if (Math.abs(c.pH0 - c.pHp) > 0.005) { const close = Math.abs(c.pH0 - c.tgt) < 0.28; h += `<span class="mk up" style="left:${pos(c.pH0)}%;opacity:.6${close ? ';top:-14px' : ''}">No acid ${r(c.pH0, 2)}<i${close ? ' style="height:46px"' : ''}></i></span>`; }
       g.innerHTML = h;
       const k = (lab, v, cls = '') => `<div class="kpi"><b class="num ${cls}">${v}</b><span>${lab}</span></div>`;
-      $('#ph-sum').innerHTML = k('Predicted, no acid', r(c.pH0, 2)) + k(`Predicted with ${r(c.planMl, 1)} mL`, r(c.pHp, 2), Math.abs(c.pHp - c.tgt) < 0.05 ? 'good' : 'bad') + k('Measured (latest)', meas ? r(meas.value, 2) : '–') + k('Residual alkalinity', `${r(c.RA * 50.04, 0)} ppm`);
+      $('#ph-sum').innerHTML = k('With salts, no acid', r(c.pH0, 2)) + k(`With ${r(c.planMl, 1)} mL acid`, r(c.pHp, 2), Math.abs(c.pHp - c.tgt) < 0.05 ? 'good' : 'bad') + k('Measured (latest)', meas ? r(meas.value, 2) : '–') + k('Residual alkalinity', `${r(c.RA * 50.04, 0)} ppm`);
+      const ao = $('#acidOut'), spNote = w.source === 'custom' ? 'Sparge: source water with alkalinity needs acid to pH ≤ 6.0 before heating (dose by titration).' : `Sparge: ${w.source === 'di' ? 'DI' : 'RO'} water has no alkalinity, so the sparge needs no acid.`;
+      if (c.dose.acidMmol > 0) {
+        const now = Math.round(c.planMl * 0.75 * 10) / 10;
+        ao.innerHTML = `<div class="call"><span class="soft">${esc(c.acid.name)} to reach pH ${r(c.tgt, 2)}</span><div class="big num">${r(c.recMl, 1)} mL</div><span class="soft">${r(c.dose.acidMmol, 1)} mmol</span></div>
+          <p style="margin-top:10px">${r(now, 1)} mL in the strike water (75 %), ${r(c.planMl - now, 1)} mL held back for the trim at 10 to 15 min. Undershooting is easier to correct than overshooting.</p>
+          <p class="soft">${spNote}</p>
+          ${d.acid ? (w.acidPlan != null && w.acidPlan !== '' && Math.abs(+w.acidPlan - c.recMl) > 0.05 ? `<p>Planned: ${r(c.planMl, 1)} mL. <button class="ghost" data-act="useRec">Use ${r(c.recMl, 1)} mL</button></p>` : '') : `<button class="pri" data-act="acceptAcid" style="margin-top:6px">Use ${r(c.recMl, 1)} mL</button>`}`;
+      } else {
+        const sodaG = c.dose.sodaMmol * 84.007 / 1000, limeG = c.dose.limeMmol * 74.093 / 1000;
+        ao.innerHTML = `<div class="call"><span class="soft">No acid: pH ${r(c.pH0, 2)} with salts is already below the target</span><div class="big num">${r(sodaG, 1)} g</div><span class="soft">baking soda in the mash, or ${r(limeG, 1)} g slaked lime</span></div>
+          <p class="soft" style="margin-top:8px">${spNote}</p>
+          <div class="row" style="margin-top:10px">${d.acid ? '' : `<button class="pri" data-act="addSoda" data-g="${sodaG}">Add ${r(sodaG, 1)} g baking soda</button><button data-act="acceptAcid">Keep without alkali</button>`}</div>`;
+      }
     }
-    // ions
-    const t = w.target;
-    const fam = c.family, band = k => fam ? (fam.r[k] || Styles.CAPS[k]) : null;
-    $('#ions').innerHTML = [...C.IONS, 'HCO3'].map(k => { const v = c.ionsT[k] || 0, tg = +t[k], bd = band(k); const mx = Math.max(v, tg || 0, bd ? bd[1] : 0, 1) * 1.15; const inB = bd && v >= bd[0] - 0.5 && v <= bd[1] + 0.5; return `<div class="ionrow"><b>${IONLAB[k]}</b><div class="track">${bd ? `<div class="band" style="left:${bd[0] / mx * 100}%;width:${(bd[1] - bd[0]) / mx * 100}%" title="Style range ${bd[0]}–${bd[1]} mg/L"></div>` : ''}<div class="fill ${bd ? (inB ? 'in' : 'out') : ''}" style="width:${v / mx * 100}%"></div>${tg ? `<div class="tgt" style="left:${tg / mx * 100}%"></div>` : ''}</div><span class="num">${r(v, 0)} ${tg ? `<span class="soft">/ ${r(tg, 0)}</span>` : ''} mg/L</span></div>`; }).join('');
-    $('#ratio').textContent = `SO₄²⁻ : Cl⁻ = ${c.ionsT.Cl > 0 ? r(c.ionsT.SO4 / c.ionsT.Cl, 2) : '–'} (mass ratio${fam ? `; style range ${fam.r.ratio[0]}–${fam.r.ratio[1]}` : ''}). In the mash: Ca²⁺ ${r(c.ionsM.Ca, 0)} mg/L.${fam ? ' Shaded: style range.' : ''}`;
-    // salts table
-    const rows = C.SALTS.filter(s => c.salts[s.id] > 0);
-    $('#salts').innerHTML = rows.length ? `<thead><tr><th>Salt</th><th class="n">Total</th><th class="n">Mash</th><th class="n">Sparge</th></tr></thead><tbody>${rows.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="n"><b>${r(c.salts[s.id], 1)} g</b></td><td class="n">${r(c.mashS[s.id], 1)} g</td><td class="n">${r(c.spS[s.id], 1)} g</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td class="soft">Water</td><td class="n soft">${fmtU('vol', c.v.total)}</td><td class="n soft">${fmtU('vol', c.v.mash)}</td><td class="n soft">${fmtU('vol', c.v.sparge)}</td></tr></tfoot>` : `<tbody><tr><td class="soft">No salts needed for these targets.</td></tr></tbody>`;
-    // acid
-    V.water.style(b, c);
-    if (!c.ok) { $('#acidOut').innerHTML = ''; $('#work').innerHTML = ''; return; }
-    const ao = $('#acidOut');
-    if (c.dose.acidMmol > 0) {
-      const now = Math.round(c.planMl * 0.75 * 10) / 10;
-      ao.innerHTML = `<div class="call"><span class="soft">Recommended to reach ${r(c.tgt, 2)}</span><div class="big num">${r(c.recMl, 1)} mL</div><span class="soft">${r(c.dose.acidMmol, 1)} mmol ${esc(c.acid.name)}</span></div>
-      ${w.acidPlan != null && w.acidPlan !== '' ? `<p style="margin-top:10px">Planned: ${r(c.planMl, 1)} mL. <button class="ghost" data-act="useRec">Use recommended dose</button></p>` : ''}
-      <p style="margin-top:10px">Plan: <b>${r(now, 1)} mL</b> in the strike water (75 %), <b>${r(c.planMl - now, 1)} mL</b> held back for the trim at 10 to 15 min. Undershooting the dose is easier to correct than overshooting. The trim and the acid log are in the Brew day section.</p>
-      <p class="soft" style="margin-top:8px">${b.water.source === 'custom' ? 'Sparge water with alkalinity may need acid to pH ≤ 6.' : `${b.water.source === 'di' ? 'DI' : 'RO'} sparge water requires no acid.`}</p>`;
-    } else {
-      const sodaG = c.dose.sodaMmol * 84.007 / 1000, limeG = c.dose.limeMmol * 74.093 / 1000;
-      ao.innerHTML = `<div class="call"><span class="soft">No acid required. Predicted pHₘ ${r(c.pH0, 2)} is below target.</span><div class="big num">${r(sodaG, 1)} g</div><span class="soft">baking soda in the mash, or ${r(limeG, 1)} g slaked lime</span></div>
-        <div class="row" style="margin-top:10px"><button data-act="addSoda" data-g="${sodaG}">Add ${r(sodaG, 1)} g baking soda to the plan</button></div>`;
+    // 6. Weigh-out
+    const wo = $('#weighOut');
+    if (!d.all) wo.innerHTML = `<p class="soft">The list appears when steps 1 to 5 are done.</p>`;
+    else {
+      const now = c.planMl > 0 ? Math.round(c.planMl * 0.75 * 10) / 10 : 0;
+      const lines = (S2, extra) => { const l = C.SALTS.filter(s => S2[s.id] > 0).map(s => `<li><b class="num">${r(S2[s.id], 1)} g</b> ${esc(s.name)}</li>`); return [...l, ...extra].join('') || '<li class="soft">Nothing to add</li>'; };
+      wo.innerHTML = `<div class="g2"><div><h3>Mash: ${fmtU('vol', c.v.mash)} ${w.source === 'di' ? 'DI' : w.source === 'ro' ? 'RO' : ''} water</h3><ul class="weigh">${lines(c.mashS, now > 0 ? [`<li><b class="num">${r(now, 1)} mL</b> ${esc(c.acid.name)} in the strike water</li>`] : [])}</ul></div>
+        <div><h3>Sparge: ${fmtU('vol', c.v.sparge)}</h3><ul class="weigh">${lines(c.spS, [])}</ul></div></div>
+        ${c.planMl - now > 0.05 ? `<p>Held back: <b>${r(c.planMl - now, 1)} mL</b> ${esc(c.acid.name)} for the trim.</p>` : ''}
+        <div class="call" style="margin-top:12px"><b>Measure mash pH at about 15 min</b> on a sample cooled to 20–25 °C, then record it in <a href="#brewday">Brew day</a>. The trim dose is calculated from that reading.</div>`;
     }
+    // ✓ and status
+    const names = ['Source water', 'Target profile', 'Grist check', 'Salts', 'Acid'];
+    [d.source, d.target, d.grist, d.salts, d.acid, d.all].forEach((ok, i) => { const el = $('#ck' + (i + 1)); if (el) { el.textContent = ok ? '✓' : ''; el.setAttribute('aria-label', ok ? 'Done' : 'Not done'); el.closest('.wstep')?.classList.toggle('done', !!ok); } });
+    const miss = [d.source, d.target, d.grist, d.salts, d.acid].map((ok, i) => ok ? null : `${names[i]} (step ${i + 1})`).filter(Boolean);
+    const st = $('#wstatus'); st.classList.toggle('ok', !miss.length);
+    st.innerHTML = miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : `<b>✓ Water plan complete.</b> Weigh-out list in step 6.`;
+    if (!c.ok) { $('#work').innerHTML = ''; return; }
     // working
     const T = c.terms;
     $('#work').innerHTML = `<p>Proton balance at the predicted pHₘ = ${r(c.pHp, 3)}. Positive Z means protons taken up [mEq].</p>
@@ -724,10 +773,10 @@ V.water = {
   }
 };
 
-V.water.style = (b, c) => {
+V.water.style = (b, c, d = {}) => {
   const el = $('#styleOut'); if (!el) return;
   const f = c.family;
-  if (!f) { el.innerHTML = `<p class="soft">No style family. Choose one on the Recipe page (Style family) to see ion and pH ranges.</p>`; return; }
+  if (!f) { el.innerHTML = `<p>No style family yet. Choose one on the <a href="#recipe">Recipe page</a> (Style family), or set targets under Edit targets.</p>`; return; }
   const ratio = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
   const row = (lab, rg, v, why, d = 0) => { const ok = isFinite(v) ? v >= rg[0] - 1e-9 && v <= rg[1] + 1e-9 : null; return `<tr><td>${lab}</td><td class="num">${rg[0]}–${rg[1]}</td><td class="num ${ok == null ? '' : ok ? 'good' : 'bad'}">${isFinite(v) ? r(v, d) : '–'}</td><td class="soft">${esc(why)}</td></tr>`; };
   el.innerHTML = `<p><b>${esc(f.name)}</b> <span class="soft">(${esc(f.examples)})</span></p>
@@ -736,8 +785,8 @@ V.water.style = (b, c) => {
     ${row('SO₄²⁻ : Cl⁻', f.r.ratio, ratio, f.why.ratio, 2)}${row('Mash pH', f.r.pH, c.ok ? c.pHp : NaN, f.why.pH, 2)}
     ${row('Mg²⁺ [mg/L]', Styles.CAPS.Mg, c.ionsT.Mg, Styles.CAPS_WHY.Mg)}${row('Na⁺ [mg/L]', Styles.CAPS.Na, c.ionsT.Na, Styles.CAPS_WHY.Na)}
     </tbody></table></div>
-    <div class="row" style="margin-top:10px"><button data-act="useStyle">Use style mid-range as targets</button></div>
-    <p class="soft" style="margin-top:8px">Heuristic ranges; rules and sources on the Method page.</p>`;
+    <div class="row" style="margin-top:10px">${d.target ? `<span class="soft">Targets: Ca²⁺ ${r(+b.water.target.Ca, 0)}, Mg²⁺ ${r(+b.water.target.Mg, 0)}, Na⁺ ${r(+b.water.target.Na, 0)}, Cl⁻ ${r(+b.water.target.Cl, 0)}, SO₄²⁻ ${r(+b.water.target.SO4, 0)} mg/L; SO₄²⁻ : Cl⁻ ${+b.water.target.Cl > 0 ? r(b.water.target.SO4 / b.water.target.Cl, 2) : '–'}; mash pH ${r(c.tgt, 2)}.</span> <button class="ghost" data-act="useStyle">Reset to style mid-range</button>` : `<button class="pri" data-act="useStyle">Use ${esc(f.name)} targets</button>`}</div>
+    <p class="soft" style="margin-top:8px">The Plan column shows the result after steps 4 and 5. Heuristic ranges; rules and sources on the Method page.</p>`;
 };
 
 // ----- Notebook -----

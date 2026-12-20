@@ -45,26 +45,31 @@ Fonts: Barlow for text, Barlow Condensed (700) for headings and numbers.
 
 ### Scale
 
-| Token | Size | Font | Use |
-|---|---|---|---|
-| Title | clamp(32px, 4vw, 46px) | Condensed 700 | Page title (h1) |
-| Heading | 26px | Condensed 700 | Card heading (h2) |
-| Sub-heading | 20px | Condensed 700 | Section inside a card (h3) |
-| Body | 16px | Barlow 400 | Text, inputs |
-| Small | 14px | Barlow 400–600 | Labels, units, captions, table headers, tags, notes |
-| Number | 30px | Condensed 700 | Result tile value |
-| Headline number | 40px | Condensed 700 | The single most important output of a page (e.g. acid dose). At most one per card. |
+Every font size is a CSS custom property in `site/app/index.html`; `tests/style.test.js` fails on any literal size.
 
-Buttons use Small or Body weight 600, never their own size.
+| Name | Token | Size | Font | Use |
+|---|---|---|---|---|
+| Title | `--fs-title` | clamp(32px, 4vw, 46px) | Condensed 700 | Page title (h1), Recipe batch name |
+| Heading | `--fs-h2` | 26px | Condensed 700 | Card heading (h2), brand, done ✓ |
+| Sub-heading | `--fs-h3` | 20px | Condensed 700 | Section inside a card (h3), step badge number, batch card name, equations |
+| Body | `--fs-body` | 16px | Barlow 400 | Text, inputs, buttons (600), warnings |
+| Small | `--fs-small` | 14px | Barlow 400–600 | Labels, units, captions, table headers, tags, notes |
+| Number | `--fs-num` | 30px | Condensed 700 | Result tile value |
+| Headline number | `--fs-headline` | 40px | Condensed 700 | The single most important output of a page (e.g. acid dose). At most one per card. |
 
-### Brew day set
+### Large set (deliberate exception)
 
-| Element | Size |
-|---|---|
-| Step text | 18px |
-| Step title | 30px |
-| Number inputs | 20px |
-| Navigation buttons | 17px |
+For reading at arm's length or with busy hands: Brew day, check-box lists (shopping list, hop additions), the splash and the welcome screen.
+
+| Token | Size | Use |
+|---|---|---|
+| `--fs-l-text` | 18px | Step text, check-box rows, splash and welcome text |
+| `--fs-l-title` | 30px | Brew day step title |
+| `--fs-l-control` | 20px | Brew day number inputs, welcome install button |
+| `--fs-l-nav` | 17px | Brew day Back and Next buttons |
+| `--fs-l-clock` | clamp(48px, 12vw, 84px) | Timer clock |
+
+Print uses `--fs-print` (12pt).
 
 ## 4. Color
 
@@ -83,7 +88,20 @@ Named CSS custom properties in `site/app/index.html`. Light and dark values swit
 | `--hop` / `--hopbg` | #4f7d16 / #eaf3dc | #9ccc4a / #22301a | Good, done, selected, links |
 | `--warn` / `--warnbg` | #a33d12 / #fbe9df | #ff9a6b / #3a1c10 | Warnings, Next bar while incomplete |
 
-No hard-coded colors outside these tokens (print styles excepted).
+Signal colors on the malt header and in gauges (fixed, not theme-dependent):
+
+| Token | Value | Use |
+|---|---|---|
+| `--sig-off` | #8a7a70 | Sync status: not linked |
+| `--sig-ok` | #9ccc4a | Sync status: synced; gauge in range |
+| `--sig-amber` | #e3a23a | Sync status: device only; gauge edge |
+| `--sig-risk` / `--sig-risk-text` | #ff6b3d / #ffb08f | Sync status: data at risk |
+| `--amber` | #c27c12 | Device-only status on page background |
+| `--ph-low` / `--ph-high` | #e05a2a / #6e7fd0 | pH gauge ends |
+| `--shadow` | #0004 | Toast shadow |
+| `--print-line` | #ccc | Card border in print |
+
+No hard-coded colors in CSS or inline styles; `tests/style.test.js` enforces this. SVG artwork (pint, beer color) is exempt.
 
 ## 5. Components
 
@@ -136,9 +154,7 @@ One owner per input. Elsewhere the value is shown read-only with a link to its o
 
 Places where the app does not yet match this guide:
 
-- **In-between font sizes**: 13px (table headers, tile captions, tags, gauge ticks), 15px (warnings, ion-bar rows, equation nomenclature, button text), 17px and 19px (equation symbols, welcome button), 18px (check-box rows, status line). To map onto the scale.
-- **Recipe batch name** in the hero card uses its own size (about 30 to 44px).
 - **Result tiles**: Recipe shows its tiles at the bottom of the Brew-day numbers card instead of near the heading.
 - **List rows**: hops and starter steps are stacked forms with the × below the row; the grain bill uses compact rows.
 - **Batch status** can be set in three places (Recipe, Brew day, Fermentation), contrary to the one-owner rule.
-- **Enforcement**: no automated check yet for the type scale, color tokens or primary-button count.
+- **Enforcement**: no automated check yet for the primary-button count per page.

@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -582,6 +582,7 @@ V.recipe = {
       </div></div></div>
     <div class="g2">
       <section class="card"><div class="row" style="justify-content:space-between"><h2>Grain bill</h2><button data-act="addGrain">Add malt</button></div>
+        <div class="kpis k3 top" id="gkpi"></div>
         ${b.grains.length ? `<div class="scroll"><table><thead><tr><th>Malt</th><th class="n">Amount</th><th class="n">%</th><th class="n">Color</th><th></th></tr></thead><tbody>
         ${b.grains.map((g, i) => `<tr><td><select data-act="grainPick" data-i="${i}" aria-label="Malt">${S.malts.some(m => m.id === g.maltId) ? '' : `<option>${esc(g.name)}</option>`}${S.malts.map(m => `<option value="${esc(m.id)}" ${m.id === g.maltId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></td>
           <td class="n"><span class="unit">${inp(`b.grains.${i}.kg`, 'mass', { aria: 'Amount' })}<span>${unitOf('mass')}</span></span></td>
@@ -598,13 +599,14 @@ V.recipe = {
       </section>
     </div>
     <section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Hops</h2><button data-act="addHop">Add hop</button></div>
-        ${b.hops.length ? `<div class="scroll"><table class="stack hops"><thead><tr><th>Hop</th><th class="n">α-acid</th><th class="n">Amount</th><th>Use</th><th class="n">Time</th><th class="n">IBU</th><th></th></tr></thead><tbody>
+        ${b.hops.length ? '<div class="kpis k2 top" id="hkpi"></div>' : ''}
+        ${b.hops.length ? `<div class="chead chops" aria-hidden="true"><span>Hop<br>α-acid</span><span>Amount<br>Use</span><span>Time<br>IBU</span><span></span></div><div class="scroll"><table class="compact hops"><thead><tr><th>Hop</th><th class="n">α-acid</th><th class="n">Amount</th><th>Use</th><th class="n">Time</th><th class="n">IBU</th><th></th></tr></thead><tbody>
         ${b.hops.map((h, i) => `<tr><td>${inp(`b.hops.${i}.name`, 'text', { aria: 'Hop', ph: 'e.g. Spalt' })}</td>
           <td class="n"><span class="unit">${inp(`b.hops.${i}.alpha`, 'num', { d: 1, aria: 'Alpha acid' })}<span>%</span></span></td>
           <td class="n"><span class="unit">${inp(`b.hops.${i}.g`, 'num', { d: 0, aria: 'Grams' })}<span>g</span></span></td>
           <td>${sel(`b.hops.${i}.use`, HOPUSE.map(u => [u, u]), h.use, 'aria-label="Use"')}</td>
           <td class="n"><span class="unit">${inp(`b.hops.${i}.min`, 'num', { d: 0, aria: 'Minutes' })}<span>${h.use === 'Dry hop' ? 'days' : 'min'}</span></span></td>
-          <td class="n" id="ibu${i}"></td>
+          <td class="n cap" data-l="IBU" id="ibu${i}"></td>
           <td><button class="x" data-act="delHop" data-i="${i}" aria-label="Remove hop">×</button></td></tr>`).join('')}</tbody></table></div>`
         : `<p class="soft">No hops.</p>`}
       <p class="soft" id="ibuNote" style="margin-top:8px"></p>
@@ -630,8 +632,9 @@ V.recipe = {
     $('#glassBox').innerHTML = glass(c.grav.srm);
     b.grains.forEach((g, i) => { const el = $('#pct' + i); if (el) el.textContent = c.kg ? r(100 * (+g.kg || 0) / c.kg, 0) + '%' : ''; });
     const k = (lab, v) => `<div class="kpi"><b class="num">${v}</b><span>${lab}</span></div>`;
-    $('#rkpi').innerHTML = k('Grain', fmtU('mass', c.kg)) + k('Original gravity', c.kg ? r(c.grav.og, 3) : '–') + k('Pre-boil gravity', c.kg ? r(c.grav.pre, 3) : '–') + k('Color', c.kg ? r(c.grav.srm, 0) + ' SRM' : '–')
-      + k('Bitterness', b.hops.length ? r(c.ibu.tinseth, 0) + ' IBU' : '–')
+    $('#gkpi').innerHTML = k('Original gravity', c.kg ? r(c.grav.og, 3) : '–') + k('Color', c.kg ? r(c.grav.srm, 0) + ' SRM' : '–') + k('Grain', fmtU('mass', c.kg));
+    const hk = $('#hkpi'); if (hk) hk.innerHTML = k('Bitterness (Tinseth)', r(c.ibu.tinseth, 0) + ' IBU') + k('BU:GU', c.kg ? r(c.ibu.tinseth / ((c.grav.og - 1) * 1000), 2) : '–');
+    $('#rkpi').innerHTML = k('Pre-boil gravity', c.kg ? r(c.grav.pre, 3) : '–')
       + k('Total water', fmtU('vol', c.v.total)) + k('Mash water', fmtU('vol', c.v.mash)) + k('Sparge water', fmtU('vol', c.v.sparge)) + k('Pre-boil (hot)', fmtU('vol', c.v.preHot))
       + k('Strike water', c.kg ? fmtU('temp', c.strikeC, 0) : '–');
     b.hops.forEach((h, i) => { const el = $('#ibu' + i); if (el) el.textContent = c.ibu.rows[i]?.tinseth ? r(c.ibu.rows[i].tinseth, 1) : '–'; });
@@ -962,10 +965,10 @@ V.yeast = {
     ${f !== 'dry' ? `<section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Starter</h2>
         <div class="row"><label class="row" style="flex-direction:row;gap:8px;color:var(--ink)"><input type="checkbox" data-k="b.yeast.starter.use" ${y.starter.use ? 'checked' : ''} style="width:20px;min-height:20px" data-rerender="1">Use a starter</label>
         <button data-act="suggestStarter">Suggest steps</button><button data-act="addStep">Add step</button></div></div>
-      ${y.starter.steps.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Step</th><th>Volume</th><th>Gravity</th><th>Aeration</th><th class="n">DME</th><th class="n">Inoculation</th><th class="n">Cells after</th><th></th></tr></thead><tbody>
+      ${y.starter.steps.length ? `<div class="chead cst" aria-hidden="true"><span>#</span><span>Volume</span><span>Gravity</span><span></span></div><div class="scroll"><table class="compact st"><thead><tr><th>Step</th><th>Volume</th><th>Gravity</th><th>Aeration</th><th class="n">DME</th><th class="n">Inoculation</th><th class="n">Cells after</th><th></th></tr></thead><tbody>
         ${y.starter.steps.map((st, i) => `<tr><td>${i + 1}</td><td><span class="unit">${inp(`b.yeast.starter.steps.${i}.L`, 'num', { d: 2, aria: 'Volume' })}<span>L</span></span></td>
           <td>${inp(`b.yeast.starter.steps.${i}.sg`, 'num', { d: 3, step: '0.001', aria: 'Gravity' })}</td><td>${sel(`b.yeast.starter.steps.${i}.air`, AIR, st.air, 'aria-label="Aeration"')}</td>
-          <td class="n" id="sdme${i}"></td><td class="n" id="sinoc${i}"></td><td class="n" id="send${i}"></td><td><button class="x" data-act="delStep" data-i="${i}" aria-label="Remove step">×</button></td></tr>`).join('')}
+          <td class="n cap" data-l="DME" id="sdme${i}"></td><td class="n cap" data-l="Inoculation" id="sinoc${i}"></td><td class="n cap" data-l="Cells after" id="send${i}"></td><td><button class="x" data-act="delStep" data-i="${i}" aria-label="Remove step">×</button></td></tr>`).join('')}
         </tbody></table></div>` : `<p class="soft">No starter steps. "Suggest steps" sizes the smallest starter that reaches the target count, using the flask and stir plate from the Equipment page.</p>`}
       <div id="stOut" style="margin-top:12px"></div>
       <h3 style="margin-top:16px">Preparation</h3><ol id="prep" class="steps"></ol>

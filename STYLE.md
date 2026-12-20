@@ -107,11 +107,12 @@ No hard-coded colors in CSS or inline styles; `tests/style.test.js` enforces thi
 
 | Component | Standard |
 |---|---|
-| Card | `--panel` background, 14px radius, 18px padding, heading in Heading size. Key result in the card, near its heading. |
+| Card | `--panel` background, 14px radius, 18px padding, heading in Heading size. Key results in a tile row directly under the heading. |
 | Hero card (exception) | Recipe only: malt background, pint graphic, batch name input. |
 | Step card (exception) | Water only: step badge, ✓ when done, 4px left edge that turns `--hop` when done. |
 | Step badge | 32px circle, Condensed 700 18px; filled `--hop` when done. |
-| Result tile | `--bg` background, 10px radius; value in Number size, caption in Small `--soft`. Tiles sit in one row of 2 to 4. |
+| Result tile | `--bg` background, 10px radius; value in Number size, caption in Small `--soft`. A card's key results sit in one row of 2 to 3 tiles under its heading (Grain bill: OG, color, grain weight; Hops: IBU, BU:GU). Cards that summarize many values (Brew-day numbers) use a tile grid. |
+| List rows | Editable lists (grain bill, hops, starter steps) use compact rows: a table on desktop; on phones a 2 to 4 line grid per item with a small column header, read-only values captioned inline, and the × at the end of the first line. |
 | Next bar | Sticky, under the subtitle. `--warnbg` while incomplete with "Next: ‹item›. Then: ‹items›."; `--hopbg` with "✓ … complete." when done. A prerequisite on another page reads "First: set ‹item› on ‹page›." plus a link. |
 | Primary button | Cream (`button.pri`): only the page's one main action (Solve salts, Record, Connect Google Drive, New batch, timer Start, Pitched now) plus the Next button. |
 | Secondary button | Outlined: every other action. |
@@ -154,7 +155,5 @@ One owner per input. Elsewhere the value is shown read-only with a link to its o
 
 Places where the app does not yet match this guide:
 
-- **Result tiles**: Recipe shows its tiles at the bottom of the Brew-day numbers card instead of near the heading.
-- **List rows**: hops and starter steps are stacked forms with the × below the row; the grain bill uses compact rows.
 - **Batch status** can be set in three places (Recipe, Brew day, Fermentation), contrary to the one-owner rule.
 - **Enforcement**: no automated check yet for the primary-button count per page.

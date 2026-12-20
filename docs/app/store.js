@@ -18,6 +18,7 @@
   let meta = read(META, {});
   let local = read(LOCAL, {});
   let tomb = local.tomb || []; // Drive file ids of deleted docs, trashed on next sync
+  let held = local.tombHold || {}; // tomb id -> time [ms] before which it is not trashed (undo window)
   const listeners = new Set();
 
   const Store = {
@@ -33,13 +34,26 @@
       listeners.forEach(f => f({ type: 'local', key }));
       return ok;
     },
-    remove(key) {
+    // hold [ms]: the Drive files stay untouched for this long, so an undo can restore the doc.
+    remove(key, hold = 0) {
       const m = meta[key];
-      if (m?.fileId) tomb.push(m.fileId);
-      if (m?.csvId) tomb.push(m.csvId);
+      const ids = [m?.fileId, m?.csvId].filter(Boolean);
+      tomb.push(...ids);
+      if (hold) { const until = Date.now() + hold; for (const id of ids) held[id] = until; Store.setLocal('tombHold', held); }
       Store.setLocal('tomb', tomb);
       localStorage.removeItem(PREFIX + key);
       delete meta[key]; write(META, meta);
+      listeners.forEach(f => f({ type: 'local', key }));
+      return m ? { ...m } : null;
+    },
+    // Undo of remove(): the doc returns with its Drive links, as a local edit.
+    restore(key, data, m) {
+      const ids = [m?.fileId, m?.csvId].filter(Boolean);
+      tomb = tomb.filter(t => !ids.includes(t)); for (const id of ids) delete held[id];
+      Store.setLocal('tomb', tomb); Store.setLocal('tombHold', held);
+      write(PREFIX + key, data);
+      meta[key] = { ...(m || {}), updated: new Date().toISOString(), dirty: true };
+      write(META, meta);
       listeners.forEach(f => f({ type: 'local', key }));
     },
     // From Drive: replaces the local copy, clean.
@@ -57,9 +71,11 @@
       write(META, meta);
     },
     // Forget Drive links (e.g. after the Drive folder was replaced or disconnected).
-    unlinkAll() { for (const k in meta) { delete meta[k].fileId; delete meta[k].version; delete meta[k].rootId; delete meta[k].csvId; meta[k].dirty = true; } write(META, meta); tomb = []; Store.setLocal('tomb', tomb); },
-    tombstones() { return tomb.slice(); },
-    clearTomb(ids) { tomb = tomb.filter(t => !ids.includes(t)); Store.setLocal('tomb', tomb); },
+    unlinkAll() { for (const k in meta) { delete meta[k].fileId; delete meta[k].version; delete meta[k].rootId; delete meta[k].csvId; meta[k].dirty = true; } write(META, meta); tomb = []; held = {}; Store.setLocal('tomb', tomb); Store.setLocal('tombHold', held); },
+    // Ids due for trashing; held() also lists those still inside an undo window.
+    tombstones() { const n = Date.now(); return tomb.filter(id => !(held[id] > n)); },
+    tombAll() { return tomb.slice(); },
+    clearTomb(ids) { tomb = tomb.filter(t => !ids.includes(t)); for (const id of ids) delete held[id]; Store.setLocal('tomb', tomb); Store.setLocal('tombHold', held); },
     getLocal(k, d) { return k in local ? local[k] : d; },
     setLocal(k, v) { local[k] = v; write(LOCAL, local); },
     dirtyCount() { return Object.values(meta).filter(m => m.dirty).length + tomb.length; },

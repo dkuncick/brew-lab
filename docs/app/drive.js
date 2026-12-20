@@ -140,6 +140,8 @@
         if (S.getLocal('rootId', null) !== root) { if (S.getLocal('rootId', null)) S.unlinkAll(); S.setLocal('rootId', root); }
 
         // 1. Deletions made on this device
+        // Files of docs deleted here are never pulled back, including those still in an undo window.
+        const skip = new Set(S.tombAll());
         const tomb = S.tombstones();
         for (const id of tomb) await trash(id);
         S.clearTomb(tomb);
@@ -151,7 +153,7 @@
         const tagged = await list(`appProperties has { key='brewlab' and value='doc' } and trashed=false`);
         const inFolders = await list(`('${root}' in parents or '${bdir}' in parents) and mimeType='application/json' and trashed=false`);
         const seen = new Set(), files = [];
-        for (const f of [...tagged, ...inFolders]) if (!seen.has(f.id)) { seen.add(f.id); files.push(f); }
+        for (const f of [...tagged, ...inFolders]) if (!seen.has(f.id) && !skip.has(f.id)) { seen.add(f.id); files.push(f); }
         const remote = {};
         for (const f of files) {
           let k = f.appProperties?.key;
@@ -162,7 +164,7 @@
         }
         const csvs = await list(`appProperties has { key='brewlab' and value='csv' } and trashed=false`, 'id,modifiedTime,appProperties');
         const csvBy = {};
-        for (const f of csvs) (csvBy[f.appProperties?.key] ??= []).push(f);
+        for (const f of csvs) if (!skip.has(f.id)) (csvBy[f.appProperties?.key] ??= []).push(f);
         const changed = [], notes = [];
 
         // 3. Pull

@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.10.2';
+const APP_VERSION = '1.11.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -713,7 +713,7 @@ V.water = {
       const ratT = +t.Cl > 0 ? +t.SO4 / +t.Cl : NaN, ratR = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
       $('#saltOut').innerHTML = `<div class="scroll"><table class="pm">${rows.length ? `<thead><tr><th>Salt</th><th class="n">Total</th><th class="n">Mash</th><th class="n">Sparge</th></tr></thead><tbody>${rows.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="n"><b>${r(c.salts[s.id], 1)} g</b></td><td class="n">${r(c.mashS[s.id], 1)} g</td><td class="n">${r(c.spS[s.id], 1)} g</td></tr>`).join('')}</tbody>
         <tfoot><tr><td class="soft">Water</td><td class="n soft">${fmtU('vol', c.v.total)}</td><td class="n soft">${fmtU('vol', c.v.mash)}</td><td class="n soft">${fmtU('vol', c.v.sparge)}</td></tr></tfoot>` : `<tbody><tr><td class="soft">No salts needed for these targets.</td></tr></tbody>`}</table></div>
-        <h3 style="margin-top:14px">Result versus target <span class="soft" style="font:500 14px Barlow">(all water, mg/L)</span></h3>
+        <h3 style="margin-top:14px">Result versus target <span class="soft" style="font:500 var(--fs-small) Barlow">(all water, mg/L)</span></h3>
         <div class="scroll"><table class="pm"><thead><tr><th>Ion</th><th class="n">Target</th><th class="n">Result</th><th class="n">Δ</th></tr></thead><tbody>${res}
         <tr><td>SO₄²⁻ : Cl⁻</td><td class="n">${isFinite(ratT) ? r(ratT, 2) : '–'}</td><td class="n">${isFinite(ratR) ? r(ratR, 2) : '–'}</td><td></td></tr></tbody></table></div>
         <div id="ions" style="margin-top:12px"></div><p class="soft" id="ratio"></p>`;

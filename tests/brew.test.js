@@ -1,8 +1,8 @@
 // Bitterness, strike temperature, calibration back-calculation and style families.
 const test = require('node:test');
 const assert = require('node:assert');
-require('../docs/app/chem.js');
-require('../docs/app/styles.js');
+require('../site/app/chem.js');
+require('../site/app/styles.js');
 const C = globalThis.Chem, S = globalThis.Styles;
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
 

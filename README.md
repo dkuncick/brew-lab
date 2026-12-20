@@ -17,7 +17,7 @@ Features: Plan (recipe, IBU, style water guidance, malt substitutes, brew sheet)
 ### Layout
 
 ```
-docs/                 GitHub Pages site root
+site/                 site root, deployed to GitHub Pages
   index.html          home page
   privacy.html        privacy policy (linked from the Google OAuth consent screen)
   site.css, fonts/, icons/
@@ -34,16 +34,31 @@ docs/                 GitHub Pages site root
     sw.js             service worker (offline cache)
     manifest.webmanifest
 tests/
-  chem.test.js        node --test tests/chem.test.js
-  yeast.test.js       node --test tests/yeast.test.js
-  brew.test.js        node --test tests/brew.test.js (IBU, strike water, calibration, style families)
-  safety.test.js      node --test tests/safety.test.js (browser detection, install steps)
-  drive-sync.e2e.js   two-device sync against an in-memory Drive (Playwright)
+  chem.test.js        chemistry
+  yeast.test.js       yeast
+  brew.test.js        IBU, strike water, calibration, style families
+  safety.test.js      browser detection, install steps
+  drive-sync.e2e.js   two-device sync against an in-memory Drive (Playwright; serves site/ itself)
+.github/workflows/pages.yml   tests on every pull request and push; deploy of site/ to Pages after tests pass on main
+package.json          npm test, npm run e2e
 ```
+
+### Tests
+
+```
+npm ci
+npm test                                   # unit tests
+npx playwright install --with-deps chromium
+npm run e2e                                # end-to-end Drive sync
+```
+
+### Deployment
+
+GitHub Actions (`.github/workflows/pages.yml`) runs both test suites on every pull request, so each PR shows a pass or fail check. A push to `main` runs the same tests and, only if they pass, uploads `site/` and deploys it to GitHub Pages. A failing test leaves the live site unchanged. Pages source: Settings → Pages → Build and deployment → Source: GitHub Actions.
 
 ### Releasing a change
 
-Bump `APP_VERSION` in `docs/app/app.js` and `VERSION` in `docs/app/sw.js` together (a test checks this). Installed copies then offer a reload.
+Bump `APP_VERSION` in `site/app/app.js` and `VERSION` in `site/app/sw.js` together (a test checks this). Installed copies pick up the new version on the next open.
 
 ### Rules
 

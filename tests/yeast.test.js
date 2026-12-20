@@ -1,7 +1,7 @@
 // Run with: node --test tests/yeast.test.js
 const test = require('node:test');
 const assert = require('node:assert');
-require('../docs/app/yeast.js');
+require('../site/app/yeast.js');
 const Y = globalThis.Yeast;
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: got ${a}, expected ${b} ± ${tol}`);
 const V5 = 5 * 3.78541;

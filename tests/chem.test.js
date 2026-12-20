@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-require('../docs/app/chem.js');
+require('../site/app/chem.js');
 const C = globalThis.Chem;
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: got ${a}, expected ${b} ± ${tol}`);
 
@@ -40,8 +40,8 @@ test('salt solve reproduces an exactly reachable target', () => {
 });
 
 test('service worker cache version follows the app version', () => {
-  const app = fs.readFileSync(path.join(__dirname, '../docs/app/app.js'), 'utf8');
-  const sw = fs.readFileSync(path.join(__dirname, '../docs/app/sw.js'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '../site/app/app.js'), 'utf8');
+  const sw = fs.readFileSync(path.join(__dirname, '../site/app/sw.js'), 'utf8');
   const v = app.match(/APP_VERSION = '([^']+)'/)[1];
   assert.ok(sw.includes(`const VERSION = 'brewlab-${v}'`), 'bump VERSION in sw.js together with APP_VERSION in app.js');
 });

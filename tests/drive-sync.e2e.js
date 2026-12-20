@@ -1,7 +1,21 @@
 // End-to-end check of Drive sync between two devices (a PC and a phone) against an in-memory Drive.
-// Serve docs/ at http://localhost:8765/brew-lab/ (e.g. mkdir -p /tmp/site && ln -s "$PWD/docs" /tmp/site/brew-lab && cd /tmp/site && python3 -m http.server 8765),
-// then: node tests/drive-sync.e2e.js   (needs Playwright with Chromium)
-const BASE = process.env.BREWLAB_URL || 'http://localhost:8765/brew-lab/app/';
+// Run: npm run e2e (needs Playwright with Chromium). site/ is served at /brew-lab/ on a local port,
+// as on GitHub Pages; BREWLAB_URL points the test at another server instead.
+const http = require('http'), fs = require('fs'), path = require('path');
+const SITE = path.join(__dirname, '..', 'site');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
+function serve() {
+  const srv = http.createServer((req, res) => {
+    let u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (!u.startsWith('/brew-lab/')) { res.writeHead(404); return res.end(); }
+    let f = path.join(SITE, u.slice('/brew-lab/'.length));
+    if (!f.startsWith(SITE)) { res.writeHead(403); return res.end(); }
+    if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
+    fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); res.end(d); });
+  });
+  return new Promise(r => srv.listen(0, '127.0.0.1', () => r(srv)));
+}
+let BASE = process.env.BREWLAB_URL, server = null;
 const { chromium } = require('playwright');
 // ---- in-memory Drive ----
 const files = {}; let seq = 1; let ver = 1;
@@ -44,6 +58,7 @@ async function handle(route) {
 }
 const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccessToken:()=>setTimeout(()=>o.callback({access_token:'tok'+Math.random(),expires_in:3600,scope:o.scope}),10)}),hasGrantedAllScopes:()=>true,revoke:()=>{}}}};`;
 (async () => {
+  if (!BASE) { server = await serve(); BASE = `http://localhost:${server.address().port}/brew-lab/app/`; }
   const br = await chromium.launch();
   async function device(name) {
     const ctx = await br.newContext();
@@ -147,5 +162,5 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   const roots = Object.values(files).filter(f => f.name === 'Brew lab' && !f.trashed).length;
   console.log('Brew lab folders:', roots);
   if (!cn.includes('Dunkel No. 1') || !cn.includes('Düsseldorf Alt No. 1') || roots !== 1) { console.error('RESTORE FAILED'); process.exitCode = 1; }
-  await br.close();
+  await br.close(); server?.close();
 })();

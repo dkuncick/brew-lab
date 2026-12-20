@@ -1,7 +1,7 @@
 // Browser detection for installation steps and the data-safety indicator.
 const test = require('node:test');
 const assert = require('node:assert');
-require('../docs/app/safety.js');
+require('../site/app/safety.js');
 const S = globalThis.Safety;
 const UA = {
   winFirefox: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0',

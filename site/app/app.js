@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.13.1';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -1432,33 +1432,38 @@ document.addEventListener('change', async e => {
 // ----- Equipment -----
 V.equipment = {
   html() {
-    const e = S.eq;
-    return `<div class="head"><div><h1>Equipment</h1><p class="soft" style="margin:6px 0 0">Shared by all batches. Defaults are to be calibrated from notebook data.</p></div>${unitsBtn()}</div>
+    const e = S.eq, sym = (name, x) => `<span>${name}, ${x}</span>`;
+    return `<div class="head"><div><h1>Equipment</h1><p class="soft" style="margin:6px 0 0">Shared by all batches. A symbol marks an input to the equations on the <a href="#method">Method</a> page.</p></div>${unitsBtn()}</div>
     <div class="grid">
       <section class="card"><h2>Mash</h2><div class="fields">
-        <label class="wide">Mash tun${inp('eq.mashTun', 'text')}</label>${fld('Capacity', 'eq.mashTunL', 'vol')}${fld('Dead space', 'eq.mashDeadL', 'vol')}
-        <label>Lautering${sel('eq.sparge', [['Batch sparge', 'Batch sparge']], e.sparge)}</label>
-        ${fld('Mash thickness', 'eq.thicknessLpkg', 'thick')}${fld('Strike temperature allowance', 'eq.strikeAdjC', 'dtemp')}${fld('Grain absorption', 'eq.absorbLpkg', 'absorb')}${fld('Brewhouse efficiency', 'eq.effPct', 'num', { u: '%' })}
+        ${fld(sym('Brewhouse efficiency', '<i>η</i>'), 'eq.effPct', 'num', { u: '%' })}${fld(sym('Mash thickness', '<i>θ</i>'), 'eq.thicknessLpkg', 'thick')}
+        ${fld(sym('Grain absorption', '<i>a</i>'), 'eq.absorbLpkg', 'absorb')}${fld(sym('Dead space', '<i>V</i><sub>d</sub>'), 'eq.mashDeadL', 'vol')}
+        ${fld(sym('Strike temperature allowance', 'Δ<i>T</i><sub>tun</sub>'), 'eq.strikeAdjC', 'dtemp')}${fld('Mash tun capacity (fill check)', 'eq.mashTunL', 'vol')}
       </div></section>
       <section class="card"><h2>Boil</h2><div class="fields">
-        <label class="wide">Kettle${inp('eq.kettle', 'text')}</label>${fld('Capacity', 'eq.kettleL', 'vol')}${fld('Kettle loss', 'eq.kettleLossL', 'vol')}
-        ${fld('Boil-off rate', 'eq.boilOffLph', 'rate')}${fld('Cooling shrinkage', 'eq.shrinkPct', 'num', { u: '%' })}${fld('Default boil', 'eq.boilMin', 'num', { u: 'min' })}
-        <label class="wide">Chilling${inp('eq.chiller', 'text')}</label>
+        ${fld(sym('Boil-off rate', '<i>r</i><sub>b</sub>'), 'eq.boilOffLph', 'rate')}${fld(sym('Kettle loss', '<i>V</i><sub>k</sub>'), 'eq.kettleLossL', 'vol')}
+        ${fld(sym('Cooling shrinkage', '<i>s</i>'), 'eq.shrinkPct', 'num', { u: '%' })}${fld(sym('Default boil time', '<i>t</i><sub>b</sub>'), 'eq.boilMin', 'num', { u: 'min' })}
+        ${fld('Kettle capacity (boil-over check)', 'eq.kettleL', 'vol')}
       </div></section>
-      <section class="card"><h2>Fermentation and packaging</h2><div class="fields">
-        <label class="wide">Fermenter${inp('eq.fermenter', 'text')}</label>${fld('Fermenter volume', 'eq.fermenterL', 'vol')}${fld('Default batch size', 'eq.batchL', 'vol')}
-        <label class="wide">Temperature control${inp('eq.fermControl', 'text')}</label>${fld('Starter flask, usable volume', 'eq.flaskL', 'num', { d: 1, u: 'L' })}
-        <label>Stir plate${sel('eq.stirPlate', [['true', 'Yes'], ['false', 'No']], String(e.stirPlate !== false), 'data-bool="1"')}</label><label>Packaging${inp('eq.packaging', 'text')}</label>
-      </div></section>
+      <section class="card"><h2>Fermentation and yeast</h2><div class="fields">
+        ${fld(sym('Default batch size', '<i>V</i><sub>f</sub>'), 'eq.batchL', 'vol')}${fld('Starter flask, usable volume', 'eq.flaskL', 'num', { d: 1, u: 'L' })}
+        <label>Stir plate${sel('eq.stirPlate', [['true', 'Yes'], ['false', 'No']], String(e.stirPlate !== false), 'data-bool="1"')}</label>
+      </div><p class="soft" style="margin-top:10px">Default batch size and boil time are copied into each new batch. Flask volume and stir plate set the starter plan on Yeast (eqs ${eqNo('grow')}, ${eqNo('gx')}).</p></section>
       <section class="card"><h2>Water</h2><div class="fields">
-        <label class="wide">Default source${sel('eq.waterSource', [['ro', 'RO water (home 5-stage)'], ['di', '18 MΩ·cm DI'], ['custom', 'Tap or custom profile']], e.waterSource)}</label>
-        <label class="wide">RO output rate${inp('eq.roRate', 'text', { ph: 'e.g. 0.5 gal/h' })}</label></div>
-        <h3 style="margin-top:14px">Tap or custom profile</h3><p class="soft">From a lab report. RO and DI are taken as zero ions.</p>
-        <div class="fields">${['Ca', 'Mg', 'Na', 'Cl', 'SO4'].map(k => fld(IONLAB[k], 'eq.custom.' + k, 'num', { u: 'mg/L' })).join('')}${fld('Alkalinity', 'eq.custom.alk', 'num', { u: 'ppm CaCO₃' })}${fld('pH', 'eq.custom.pH', 'num')}</div>
+        <label class="wide">Default source${sel('eq.waterSource', [['ro', 'RO water (home 5-stage)'], ['di', '18 MΩ·cm DI'], ['custom', 'Tap or custom profile']], e.waterSource)}</label></div>
+        <h3 style="margin-top:14px">Tap or custom profile, <i>c</i><sub><i>k</i>,0</sub></h3><p class="soft">From a lab report. RO and DI are taken as zero ions. Used when a batch's source is "Tap or custom profile".</p>
+        <div class="fields">${['Ca', 'Mg', 'Na', 'Cl', 'SO4'].map(k => fld(IONLAB[k], 'eq.custom.' + k, 'num', { u: 'mg/L' })).join('')}${fld(sym('Alkalinity', '<i>A</i>'), 'eq.custom.alk', 'num', { u: 'ppm CaCO₃' })}${fld(sym('pH', 'pH<sub>s</sub>'), 'eq.custom.pH', 'num')}</div>
       </section>
+      <section class="card"><h2>Equipment description</h2><p class="soft">For reference only; not used in any calculation.</p><div class="fields">
+      <label class="wide">Mash tun${inp('eq.mashTun', 'text')}</label><label>Lautering${sel('eq.sparge', [['Batch sparge', 'Batch sparge']], e.sparge)}</label>
+      <label class="wide">Kettle${inp('eq.kettle', 'text')}</label><label class="wide">Chilling${inp('eq.chiller', 'text')}</label>
+      <label class="wide">Fermenter${inp('eq.fermenter', 'text')}</label>${fld('Fermenter volume', 'eq.fermenterL', 'vol')}
+      <label class="wide">Temperature control${inp('eq.fermControl', 'text')}</label><label>Packaging${inp('eq.packaging', 'text')}</label>
+      <label class="wide">RO output rate${inp('eq.roRate', 'text', { ph: 'e.g. 0.5 gal/h' })}</label>
     </div>
-    <section class="card" style="margin-top:18px"><h2>Notes</h2><textarea id="f-eq-notes" data-k="eq.notes" data-kind="text" placeholder="Calibration notes, system quirks…">${esc(e.notes)}</textarea>
-    <div class="row" style="margin-top:12px"><button class="ghost" data-act="resetEq">Reset to defaults</button></div></section>`;
+    <label style="margin-top:12px;display:block">Notes<textarea id="f-eq-notes" data-k="eq.notes" data-kind="text" placeholder="Calibration notes, system quirks…">${esc(e.notes)}</textarea></label>
+    <div class="row" style="margin-top:12px"><button class="ghost" data-act="resetEq">Reset to defaults</button></div></section>
+    </div>`;
   }
 };
 

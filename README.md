@@ -72,4 +72,4 @@ Planned: ESP32 with ESPHome, reported to Home Assistant. Not in this repository 
 
 ## License
 
-© 2026 dkuncick. All rights reserved. See [LICENSE](LICENSE).
+Copyright © 2026 dkuncick. Licensed under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0): free to use, modify and share for any noncommercial purpose; commercial use is not licensed. Full terms and third-party licenses in [LICENSE](LICENSE).

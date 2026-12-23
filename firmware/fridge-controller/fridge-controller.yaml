@@ -1,0 +1,88 @@
+# Fermentation fridge controller, ESP32 (38-pin DevKit).
+# Control runs entirely on the ESP32. WiFi and Home Assistant are optional.
+
+esphome:
+  name: fridge-controller
+  friendly_name: Fridge controller
+  min_version: 2026.12.0
+  project:
+    name: dkuncick.fridge-controller
+    version: "0.1.0"
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+external_components:
+  - source:
+      type: local
+      path: components
+
+logger:
+
+# No reboot when Home Assistant or WiFi is unavailable: a reboot stops the compressor.
+# Home Assistant sets the encryption key when the device is added.
+api:
+  reboot_timeout: 0s
+  encryption:
+
+# WiFi credentials are entered in the browser over USB and stored on the ESP32, not in this file.
+wifi:
+  reboot_timeout: 0s
+improv_serial:
+
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  frequency: 100kHz  # 10k pull-ups on the level shifter
+
+one_wire:
+  - platform: gpio
+    pin: GPIO27
+
+# The start-up log lists the addresses of all probes found on the bus.
+sensor:
+  - platform: dallas_temp
+    id: beer_probe
+    address: 0x830000090699B328
+    update_interval: 2s
+    internal: true
+    unit_of_measurement: "°F"
+    filters:
+      - lambda: return x * 1.8f + 32.0f;
+  - platform: dallas_temp
+    id: air_probe
+    address: 0x410000087F6CAF28
+    update_interval: 2s
+    internal: true
+    unit_of_measurement: "°F"
+    filters:
+      - lambda: return x * 1.8f + 32.0f;
+
+fridge_controller:
+  address: 0x20
+  beer_probe: beer_probe
+  air_probe: air_probe
+  cool_pin: GPIO25
+  heat_pin: GPIO26
+  mode:
+    name: Mode
+  beer_setpoint:
+    name: Beer setpoint
+  fridge_setpoint:
+    name: Fridge setpoint
+  beer_temperature:
+    name: Beer temperature
+  air_temperature:
+    name: Air temperature
+  air_target:
+    name: Air target
+  compressor_wait:
+    name: Compressor wait
+  cooling:
+    name: Cooling
+  heating:
+    name: Heating
+  probe_missing:
+    name: Probe missing

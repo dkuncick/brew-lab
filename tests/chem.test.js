@@ -39,6 +39,21 @@ test('salt solve reproduces an exactly reachable target', () => {
   assert.ok(sol.eps < 1e-6 && sol.nacl < 1e-6, 'no unneeded salts');
 });
 
+test('acidulated malt: lactic acid content and its effect on mash pH', () => {
+  // 1 kg at 3 % lactic acid = 30 g / 90.08 g/mol = 333.0 mmol
+  const sauer = { kg: 1, b: 40, pHDI: 5.75, kind: 'acid', acidPct: 3 };
+  const t = C.terms({ grains: [sauer], V: 0, alk: 0 }, 5.7);
+  near(t.lacMmol, 333.04, 0.01, 'lactic acid [mmol]');
+  // Acidity to pH 5.7; Troester (2009) titrated 315 and 358 mEq/kg
+  assert.ok(-t.sum > 315 && -t.sum < 358, `acidity to pH 5.7: ${-t.sum} mEq/kg`);
+  // The lactic acid in the malt acts like the same amount added as liquid acid
+  const base = { kg: 4.85, b: 40, pHDI: 5.75 }, m = { V: 15, Ca: 0, Mg: 0, alk: 0, srcPH: 7 };
+  const inMalt = C.predictPH({ ...m, grains: [base, { ...sauer, kg: 0.15 }] }, 0, 'lactic');
+  const asLiquid = C.predictPH({ ...m, grains: [base, { ...sauer, kg: 0.15, acidPct: 0 }] }, 0.15 * 30000 / 90.08, 'lactic');
+  near(inMalt, asLiquid, 1e-9, 'pHₘ, acid in malt vs liquid');
+  assert.ok(inMalt < 5.55, `3 % acidulated malt lowers pHₘ: ${inMalt}`);
+});
+
 test('service worker cache version follows the app version', () => {
   const app = fs.readFileSync(path.join(__dirname, '../site/app/app.js'), 'utf8');
   const sw = fs.readFileSync(path.join(__dirname, '../site/app/sw.js'), 'utf8');

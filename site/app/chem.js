@@ -178,7 +178,7 @@
     for (const gr of m.grains) {
       const kg = +gr.kg || 0;
       Zmalt += kg * (+gr.b || 0) * ((+gr.pHDI || 0) - pH);
-      if (gr.kind === 'acid') lacMmol += kg * (+gr.acidPct || 0) / 100 * 1e6 / 90.08 / 1000;
+      if (gr.kind === 'acid') lacMmol += kg * (+gr.acidPct || 0) / 100 * 1e6 / 90.08; // kg → mg, ÷ mg/mmol
     }
     const Zamalt = -lacMmol * acidFrac('lactic', pH);
     const Ct = totalCarbonate(m.alk, m.srcPH);

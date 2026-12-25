@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.14.1';
+const APP_VERSION = '1.14.2';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -980,7 +980,7 @@ V.yeast = {
     ${f === 'slurry' ? `<section class="card" style="margin-top:18px"><h2>Repitch from slurry</h2><div class="fields">
         ${fld('Slurry volume', 'b.yeast.slurry.mL', 'num', { d: 0, u: 'mL' })}<label>Harvest date${dtIn('b.yeast.slurry.harvested', 'date')}</label>
         ${fld('Yeast concentration', 'b.yeast.slurry.concBpmL', 'num', { d: 2, u: 'B/mL' })}${fld('Viability at harvest', 'b.yeast.slurry.viabPct', 'num', { d: 0, u: '%' })}
-      </div><div id="slOut" style="margin-top:12px"></div><p class="soft">Thick, settled slurry is about 1 B/mL; estimates range up to about 5 B/mL. A cell count with a hemocytometer replaces the estimate.</p></section>` : ''}
+      </div><div id="slOut" style="margin-top:12px"></div><p class="soft">Thick, settled slurry is taken as 1 B/mL; reports for dense slurry range from 2 to 4 B/g. A cell count with a hemocytometer replaces the estimate.</p></section>` : ''}
     ${f !== 'dry' ? `<section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Starter</h2>
         <div class="row"><label class="row" style="flex-direction:row;gap:8px;color:var(--ink)"><input type="checkbox" data-k="b.yeast.starter.use" ${y.starter.use ? 'checked' : ''} style="width:20px;min-height:20px" data-rerender="1">Use a starter</label>
         <button data-act="suggestStarter">Suggest steps</button><button data-act="addStep">Add step</button></div></div>
@@ -1501,7 +1501,7 @@ V.malts = {
       <td>${m.src === 'est' ? '<span class="soft">Estimate</span>' : `<span class="tag">Measured</span> <button class="ghost" data-act="estMalt" data-i="${i}">Re-estimate</button>`}</td>
       <td><button class="x" data-act="delMalt" data-i="${i}" aria-label="Remove ${esc(m.name)}">×</button></td></tr>`).join('')}
     </tbody></table></div>
-    <p class="soft" style="margin-top:10px">For acidulated malt the lactic acid is counted separately and the malt itself is treated like a pale base malt. Use the maltster's specification (typically 2 to 4%).</p></section>`;
+    <p class="soft" style="margin-top:10px">For acidulated malt the lactic acid is counted separately and the malt itself is treated like a pale base malt. Default 3 %: Weyermann states 1 to 2 %, but titrations by Troester (315 and 358 mEq/kg to pH 5.7) correspond to about 3 %.</p></section>`;
   }
 };
 
@@ -1514,7 +1514,7 @@ const EQ_LIST = [
   ['vpre', '<i>V</i><sub>pre</sub> = <i>V</i><sub>post</sub> + <i>r</i><sub>b</sub><i>t</i><sub>b</sub>'],
   ['vtot', '<i>V</i><sub>tot</sub> = <i>V</i><sub>pre</sub> + <i>a m</i><sub>g</sub> + <i>V</i><sub>d</sub>,&nbsp; <i>V</i><sub>m</sub> = <i>θ m</i><sub>g</sub>,&nbsp; <i>V</i><sub>sp</sub> = <i>V</i><sub>tot</sub> − <i>V</i><sub>m</sub>'],
   ['og', 'OG = 1 + <i>η</i> Σ<sub><i>i</i></sub> <i>m</i><sub><i>i</i></sub><i>p</i><sub><i>i</i></sub> / [1000 (<i>V</i><sub>f</sub> + <i>V</i><sub>k</sub>)]'],
-  ['srm', 'SRM = 1.4922 MCU<sup>0.6859</sup>,&nbsp; MCU = Σ<sub><i>i</i></sub> <i>m</i><sub><i>i</i></sub><i>L</i><sub><i>i</i></sub> / <i>V</i><sub>f</sub>'],
+  ['srm', 'SRM = 1.4922 MCU<sup>0.6859</sup>,&nbsp; MCU = Σ<sub><i>i</i></sub> <i>m</i><sub><i>i</i></sub><i>L</i><sub><i>i</i></sub> / (<i>V</i><sub>f</sub> + <i>V</i><sub>k</sub>)'],
   // Bitterness
   ['tin', 'IBU = Σ<sub><i>j</i></sub> <i>U</i><sub><i>j</i></sub><i>α</i><sub><i>j</i></sub><i>m</i><sub>h,<i>j</i></sub> · 1000 / <i>V</i><sub>pc</sub>'],
   ['tinU', '<i>U</i><sub><i>j</i></sub> = 1.65 × 0.000125<sup>(<i>G</i><sub>b</sub> − 1)</sup> × (1 − e<sup>−0.04<i>t</i><sub><i>j</i></sub></sup>) / 4.15'],
@@ -1567,7 +1567,10 @@ const REF_LIST = [
   ['whiteZ', 'White, C.; Zainasheff, J. <i>Yeast: The Practical Guide to Beer Fermentation</i>; Brewers Publications: Boulder, CO, 2010.'],
   ['bfPitch', 'Brewer’s Friend. Yeast Pitch Rates Explained. Nov 7, 2012. https://www.brewersfriend.com/2012/11/07/yeast-pitch-rates-explained (accessed 2026-12-20).'],
   ['troesterGrow', 'Troester, K. Estimating Yeast Growth. braukaiser.com, Nov 3, 2012. http://braukaiser.com/blog/blog/2012/11/03/estimating-yeast-growth/ (accessed 2026-12-20).'],
-  ['troesterNHC', 'Troester, K. Step Up Your Starter. Presented at the National Homebrewers Conference, 2013. http://braukaiser.com/documents/Troester_NHC_2013_Step_Up_Your_Starter.pdf (accessed 2026-12-20).'],
+  ['brewUnited', 'BrewUnited. Homebrew Dad’s Online Yeast Starter Calculator. http://www.brewunited.com/yeast_calculator.php (accessed 2026-12-24).'],
+  ['hopsFaq', 'Pyle, N. Norm Pyle’s Hops FAQ. https://realbeer.com/hops/FAQ.html (accessed 2026-12-24).'],
+  ['riffe', 'Riffe, D. M.; Spencer, M. A Homebrewing Perspective on Mash pH III: Distilled-Water pH and Buffering Capacity of the Grist. 2018. http://sonsofalchemy.org/wp-content/uploads/2019/01/GristpHBuff.pdf (accessed 2026-12-24).'],
+  ['dunweber', 'Dünweber, C. L. Bryggeberegninger. https://www.dunweber.com/docs/beer/brewcalc/ (accessed 2026-12-24).'],
 ];
 const REF = Object.fromEntries(REF_LIST.map(([k], i) => [k, i + 1]));
 const cite = (...ks) => `<sup>${ks.map(k => REF[k]).sort((a, b) => a - b).join(',')}</sup>`;
@@ -1642,17 +1645,17 @@ const NOM = [
 const ASSUMPTIONS = [
   `Mash pH refers to a sample cooled to 25 °C. Temperature effects on dissociation constants are neglected.`,
   `The mash is closed to CO<sub>2</sub> exchange. Carbonate constants: p<i>K</i><sub>1</sub> = 6.35, p<i>K</i><sub>2</sub> = 10.33 at 25 °C.${cite('crc')}`,
-  `Each malt buffers linearly about its distilled-water mash pH (eq ${eqNo('zmalt')}). Default pH<sub><i>i</i></sub><sup>0</sup> and <i>b</i><sub><i>i</i></sub> are color-based estimates within the range of published titrations;${cite('troesterPH')} measured values replace them.`,
+  `Each malt buffers linearly about its distilled-water mash pH (eq ${eqNo('zmalt')}). Default pH<sub><i>i</i></sub><sup>0</sup> and <i>b</i><sub><i>i</i></sub> are color-based estimates without a traced source for their coefficients. Published pH<sub><i>i</i></sub><sup>0</sup> values differ from them by up to about 0.4, most for Munich, melanoidin and some caramel malts;${cite('troesterPH', 'riffe')} measured values replace them.`,
   `Ca<sup>2+</sup> and Mg<sup>2+</sup> act through the empirical Kolbach factors 3.5 and 7 (eq ${eqNo('zsalt')}).${cite('kolbach', 'delange')}`,
   `Acid dissociation: lactic acid p<i>K</i><sub>a</sub> 3.86; phosphoric acid p<i>K</i><sub>a</sub> 2.15, 7.20, 12.35. Tabulated values differ by at most 0.03.${cite('crc')}`,
   `Ion concentrations from salts assume complete dissolution in the total water (eq ${eqNo('ion')}).`,
   `Gravity and volume relations (eqs ${eqNo('vpost')}–${eqNo('srm')}, ${eqNo('eff')}, ${eqNo('boil')}) use US customary units internally; stored values are SI and converted for display.`,
   `Grain heat capacity is taken as 0.2 qt of water per lb of grain (eq ${eqNo('strike')}), equivalent to the mass-ratio form 0.4/<i>R</i>.${cite('palmerHTB')}`,
-  `Eq ${eqNo('ragU')} is a continuous fit to Rager’s tabulated utilization.${cite('rager')} Whirlpool and dry-hop additions contribute no IBU; first-wort additions count as the full boil.`,
-  `Eq ${eqNo('plato')} is an empirical cubic fit to tabulated SG–°P data in common use; its primary source has not been traced.`,
+  `Eq ${eqNo('ragU')} is a continuous fit to Rager’s tabulated utilization,${cite('rager')} as given in the Hops FAQ, which does not name the author of the fit.${cite('hopsFaq')} Whirlpool and dry-hop additions contribute no IBU; first-wort additions count as the full boil.`,
+  `Eq ${eqNo('plato')} is an empirical cubic fit, described as based on ASBC data for 0–20 °P with SG at 20 °C/20 °C;${cite('dunweber')} its primary source has not been traced.`,
   `Pitch rates: 0.35 (manufacturer minimum, fresh ale yeast), 0.75 (ale), 1.0 (ale, OG ≥ 1.060), 1.5 (lager), 2.0 (lager, OG ≥ 1.060) × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>.${cite('whiteZ', 'bfPitch')}`,
   `Liquid yeast: 100 × 10<sup>9</sup> cells per pack at manufacture, viability falling linearly by 0.7 % per day.${cite('bfPitch')} Dry yeast: 10 × 10<sup>9</sup> cells g<sup>−1</sup>, dose range from the producer’s data sheet. Slurry: 1 × 10<sup>9</sup> cells mL<sup>−1</sup> unless entered.`,
-  `Starter growth follows Troester’s data (eqs ${eqNo('grow')}–${eqNo('gx')});${cite('troesterGrow', 'troesterNHC')} step times 24 h (stir plate), 36 h (shaken), 48 h (no agitation); results carry about ±15 %. Dry malt extract potential 44 points gal lb<sup>−1</sup>, giving 2.727 g per gravity point per liter (eq ${eqNo('dme')}).`,
+  `Starter growth on a stir plate and without agitation follows Troester;${cite('troesterGrow')} the shaken value 0.62 and the factor 2.727 g of dry malt extract per gravity point per liter (eq ${eqNo('dme')}) are from BrewUnited.${cite('brewUnited')} Growth is applied per gram of dry malt extract, where Troester uses grams of extract, so growth reads about 5 % high; results carry about ±15 %. Step times of 24 h (stir plate), 36 h (shaken) and 48 h (no agitation) are working estimates without a traced source.`,
   `Style water ranges are flavor heuristics, not derivations.${cite('palmerWater')}`,
 ];
 
@@ -1666,7 +1669,7 @@ V.method = {
       ${eqs('vpost', 'vpre', 'vtot', 'og', 'srm')}
     </section>
     <section class="card"><h2>2. Bitterness</h2>
-      <p>The app reports Tinseth (eqs ${eqNo('tin')}, ${eqNo('tinU')}).${cite('tinseth')} Rager (eqs ${eqNo('rag')}, ${eqNo('ragU')})${cite('rager')} reads higher for the same hops, mainly at short boil times and low gravity, and is shown for comparison with older recipes.</p>
+      <p>The app reports Tinseth (eqs ${eqNo('tin')}, ${eqNo('tinU')}).${cite('tinseth')} Rager (eqs ${eqNo('rag')}, ${eqNo('ragU')})${cite('rager')} reads lower than Tinseth at boil times of about 10 to 20 min and higher from about 40 min, by about a third at 60 min and gravity 1.050; it is shown for comparison with older recipes.</p>
       ${eqs('tin', 'tinU', 'rag', 'ragU')}
     </section>
     <section class="card"><h2>3. Mash pH: proton balance</h2>
@@ -1686,7 +1689,7 @@ V.method = {
       ${eqs('strike', 'eff', 'boil')}
     </section>
     <section class="card"><h2>6. Yeast</h2>
-      <p>Cells required from pitch rate, volume and extract (eqs ${eqNo('cells')}, ${eqNo('plato')});${cite('whiteZ')} viable cells from age (eq ${eqNo('viab')});${cite('bfPitch')} starter growth per gram of extract (eqs ${eqNo('dme')}–${eqNo('gx')});${cite('troesterGrow', 'troesterNHC')} dry yeast sachets from the minimum dose (eq ${eqNo('dry')}); apparent attenuation (eq ${eqNo('aa')}).</p>
+      <p>Cells required from pitch rate, volume and extract (eqs ${eqNo('cells')}, ${eqNo('plato')});${cite('whiteZ')} viable cells from age (eq ${eqNo('viab')});${cite('bfPitch')} starter growth per gram of extract (eqs ${eqNo('dme')}–${eqNo('gx')});${cite('troesterGrow', 'brewUnited')} dry yeast sachets from the minimum dose (eq ${eqNo('dry')}); apparent attenuation (eq ${eqNo('aa')}).</p>
       ${eqs('cells', 'plato', 'viab', 'dme', 'grow', 'gx', 'dry', 'aa')}
     </section>
     <section class="card"><h2>7. Style water guidance</h2>

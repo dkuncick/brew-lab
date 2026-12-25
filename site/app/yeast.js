@@ -1,7 +1,7 @@
 // Brew lab — yeast engine. Pure functions.
 // Units: cells in 10⁹ (B), volume L, gravity as SG, extract in °P, mass g, time h.
 // Sources: pitch rates and liquid viability as used by Mr Malty / Brewer's Friend (0.7 %/day, 100 B per pack);
-// starter growth after K. Troester (braukaiser.com) as implemented by BrewUnited: growth per gram of extract;
+// starter growth after K. Troester (braukaiser.com) for stir plate and no agitation; shaken value and DME factor from BrewUnited;
 // dry yeast dose from the manufacturer's data sheet (Fermentis: 50–80 g/hL for ales).
 (function (g) {
   'use strict';

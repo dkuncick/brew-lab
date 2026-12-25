@@ -1,7 +1,7 @@
 // Brew lab — water guidance by style family. Pure data plus helpers.
 // Ranges are brewing heuristics, not derivations. They follow the flavor logic in Palmer & Kaminski,
 // Water: A Comprehensive Guide for Brewers (Brewers Publications, 2013) and J. Palmer's pale/amber/dark ×
-// hoppy/balanced/malty salt table (BYO Water Bootcamp), with mash pH ranges after K. Troester (braukaiser.com).
+// hoppy/balanced/malty salt table (BYO Water Bootcamp), which also gives the mash pH ranges for pale, amber and dark beers.
 // Units: ions mg/L, ratio SO₄²⁻:Cl⁻ by mass, pH at room temperature.
 (function (g) {
   'use strict';
@@ -30,7 +30,7 @@
       { Ca: 'Ca²⁺ 50 mg/L or more for enzymes and yeast.', Cl: 'Chloride for body and a rounded roast.', SO4: 'Some sulfate keeps a dry finish in stouts.', ratio: 'Around 1; drier stouts sit higher.', pH: 'Upper range counters roast acidity; below 5.4 roast turns acrid.' }),
   ];
   const CAPS = { Mg: [0, 20], Na: [0, 50] };
-  const CAPS_WHY = { Mg: 'Mg²⁺ above about 20 mg/L can taste sour-bitter; malt supplies enough for yeast.', Na: 'Na⁺ above about 50 to 100 mg/L tastes salty; small amounts round malt.' };
+  const CAPS_WHY = { Mg: 'Limit set well below the level of about 80 mg/L where Mg²⁺ tastes sour or bitter; malt supplies enough for yeast.', Na: 'Limit set well below the level of about 150 mg/L where Na⁺ tastes salty; small amounts round malt.' };
   const byId = id => FAMILIES.find(f => f.id === id) || null;
   const mid = ([a, b]) => (a + b) / 2;
   // Mid-range targets for the salt solver, with SO₄²⁻ and Cl⁻ chosen inside both their own ranges and the ratio.

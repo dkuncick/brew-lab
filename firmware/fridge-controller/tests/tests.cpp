@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <random>
+#include <utility>
 
 #include "../components/fridge_controller/control.h"
 #include "original_control.h"
@@ -35,6 +36,7 @@ static void test_against_original() {
     c.lim.settle = 0;         // additions of the port are switched off for this comparison
     c.lim.probe_timeout = 0;
     c.lim.heat_after_cool = 300;  // value in the original
+    c.lim.anti_windup = false;
     c.begin(now);
     original::cfg = {0, 65, 65};
     original::state = original::ST_IDLE;
@@ -196,8 +198,57 @@ static void test_protections() {
   printf("protections: ok\n");
 }
 
+// Beer in a simulated fridge after a setpoint change. Returns the largest overshoot past the new setpoint.
+static float overshoot(float from, float to, bool anti_windup) {
+  Controller c;
+  c.lim.anti_windup = anti_windup;
+  uint64_t now = 1000;
+  c.begin(now);
+  c.set_beer_sp(to, now);
+  c.set_mode(MODE_BEER, now);
+  float beer = from, air = from, worst = 0;
+  const float room = 70, sign = to < from ? -1.0f : 1.0f;
+  for (int i = 0; i < 10 * 86400; i++) {
+    now += 1000;
+    c.beer_reading(beer, now);
+    c.air_reading(air, now);
+    c.tick(now, 1.0f);
+    const float drive = c.state() == ST_COOL ? -0.05f : (c.state() == ST_HEAT ? 0.05f : 0);
+    air += drive + (room - air) * 0.0002f + (beer - air) * 0.0006f;
+    beer += (air - beer) * 0.00002f;
+    worst = std::fmax(worst, sign * (beer - to));
+  }
+  CHECK(std::fabs(beer - to) < 0.5f);  // settles at the setpoint
+  return worst;
+}
+
+static void test_anti_windup() {
+  for (int sign : {-1, 1}) {
+    Bench b;
+    b.c.set_mode(MODE_BEER, b.now);
+    b.c.set_beer_sp(60, b.now);
+    b.run(3600, 60 - 5.0f * sign, 60);  // at the limit: the integral stays at zero
+    CHECK(b.c.target() == 60 + 10.0f * sign && b.c.integral() == 0);
+    b.run(600, 60 - 1.0f * sign, 60);  // inside the limits: it integrates
+    CHECK(same(b.c.integral(), 600.0f * sign, 0.1f) && same(b.c.target(), 60 + 6.5f * sign, 0.01f));
+    b.run(7200, 60 - 1.0f * sign, 60);  // it stops where the target reaches the limit
+    CHECK(same(b.c.integral(), 2000.0f * sign, 1.5f) && same(b.c.target(), 60 + 10.0f * sign, 0.01f));
+    b.run(3600, 60 - 5.0f * sign, 60);  // held, not reset
+    CHECK(same(b.c.integral(), 2000.0f * sign, 1.5f));
+    b.run(600, 60 + 0.5f * sign, 60);  // past the setpoint: it unwinds at once
+    CHECK(same(b.c.integral(), 1700.0f * sign, 1.5f));
+  }
+  for (auto [from, to] : {std::pair{65.0f, 35.0f}, std::pair{60.0f, 70.0f}}) {
+    const float with = overshoot(from, to, true), without = overshoot(from, to, false);
+    printf("overshoot %.0f to %.0f F: %.2f F with anti-windup, %.2f F without\n", from, to, with, without);
+    CHECK(with < without);
+  }
+  printf("anti-windup: ok\n");
+}
+
 int main() {
   test_against_original();
   test_protections();
+  test_anti_windup();
   printf("all passed\n");
 }

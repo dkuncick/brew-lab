@@ -2,21 +2,24 @@
 
 ESPHome firmware for the fermentation fridge: a bare ESP32 (38-pin DevKit) in the power box, two DS18B20 probes, and two outputs for compressor and heater. The control loop and settings run on the ESP32. WiFi and Home Assistant are needed only to read values and change settings; without them, control continues with the last settings.
 
-Status: version 0.3.0. Compiles and passes the PC tests. This version has not yet run on hardware. Version 0.2.0, with the same pins, has been run on hardware: both probes, Home Assistant and both outputs work.
+Status: version 0.3.1. Compiles and passes the PC tests. This version has not yet run on hardware. Version 0.3.0, with the same pins and control logic, runs on the controller: probes, Home Assistant, cooling and heating work.
 
 ## Operation
 
-Mode (Off, Beer, Fridge) and setpoints (0.5 °F steps) are changed in Home Assistant and stored on the ESP32. There is no display and there are no buttons on the controller. Home Assistant also shows beer and air temperature, air target, compressor wait, heat wait, cooling, heating and probe missing.
+Mode (Off, Beer, Fridge) and setpoints (typed, 32 to 90 °F in 0.5 °F steps) are changed in Home Assistant and stored on the ESP32. There is no display and there are no buttons on the controller. Home Assistant also shows beer and air temperature, air target, compressor wait, heat wait, cooling, heating and probe missing.
+
+The controller also serves a page on the local network with the same readings and settings, for use when Home Assistant is down. The Visit link on the device page in Home Assistant opens it. The user name is `fridge` and the password is the one set at build time.
 
 ## Control
 
-- **Beer mode**: the air target is the beer setpoint plus a proportional and an integral correction, limited to ± 10 °F around the setpoint. The air temperature is held at the target within 0.5 °F.
+- **Beer mode**: the air target is the beer setpoint plus a proportional and an integral correction, limited to ± 10 °F around the setpoint. The integral does not grow while the air target is at the limit (anti-windup). The air temperature is held at the target within 0.5 °F.
 - **Fridge mode**: the air temperature is held at the fridge setpoint.
 - **Compressor**: runs at least 3 min, stays off at least 5 min, and stays off for the first 5 min after power-up. Cooling starts at least 5 min after heating ends.
 - **Heater**: runs at least 30 s and stays off at least 1 min. Heating starts at least 2 min after cooling ends or after power-up.
 
 All limits and timings are in `Limits` at the top of `components/fridge_controller/control.h`. The control logic and values match the earlier Arduino version. Differences:
 
+- The integral stops growing at the air target limit. The Arduino version kept integrating, which adds overshoot after a large setpoint change.
 - Heating may start 2 min after cooling ends. The Arduino version waited 5 min.
 - Readings outside 0 to 120 °F are ignored. A DS18B20 that has just been reset can report 185 °F.
 - A probe without a valid reading for 10 s counts as missing. The outputs then switch off and Probe missing turns on in Home Assistant. The Arduino version switched off at the first bad reading.
@@ -42,17 +45,31 @@ GPIO13 and GPIO26 are not driven while the ESP32 starts, so each driver board ha
 
 ## Install
 
+Create `secrets.yaml` in this folder with the password for the controller page. The file is git-ignored. The built firmware files contain the password, so they are not published.
+
+```
+web_password: "..."
+```
+
 Build with ESPHome 2026.12 or later, in this folder:
 
 ```
 esphome compile fridge-controller.yaml
 ```
 
-Output: `.esphome/build/fridge-controller/build/firmware.factory.bin`. For a browser install, connect the ESP32 by USB, open https://web.esphome.io in Chrome or Edge, select Connect, choose the serial port, select Install and choose the file.
+Output in `.esphome/build/fridge-controller/build/`: `firmware.factory.bin` for USB and `firmware.ota.bin` for WiFi.
+
+Probe addresses are set in `fridge-controller.yaml`. The start-up log lists the addresses found on the bus.
+
+### Over USB
+
+Needed once, for the first version with WiFi updates (0.3.1), and as a fallback. Connect the ESP32 by USB, open https://web.esphome.io in Chrome or Edge, select Connect, choose the serial port, select Install and choose `firmware.factory.bin`. The USB install can erase the WiFi credentials and the Home Assistant encryption key.
 
 WiFi credentials are entered in the browser after the install and stored on the ESP32. Home Assistant sets the API encryption key when the device is added. Neither is in this repository.
 
-Probe addresses are set in `fridge-controller.yaml`. The start-up log lists the addresses found on the bus.
+### Over WiFi
+
+On the controller page, choose `firmware.ota.bin` under OTA Update and select Update. The WiFi credentials, the encryption key and the settings are kept. The controller restarts at the end, so the outputs switch off and the power-up lockouts apply.
 
 ## Tests
 
@@ -62,5 +79,6 @@ The control code has no ESPHome dependency and is tested on a PC:
 g++ -std=c++20 -Wall -Wextra -o /tmp/fridge-tests tests/tests.cpp && /tmp/fridge-tests
 ```
 
-- Control: same decisions as the original Arduino functions (`tests/original_control.h`) over 800 h of simulated operation with random setpoints, modes and probe faults, with the changeover time of the original.
+- Control: same decisions as the original Arduino functions (`tests/original_control.h`) over 800 h of simulated operation with random setpoints, modes and probe faults, with the changeover time and the integration of the original.
 - Protections: lockouts, minimum run times, rejected readings, missing probes and setpoint limits.
+- Anti-windup: integral at, inside and leaving the limits, and overshoot after a large setpoint change in a simple fridge model.

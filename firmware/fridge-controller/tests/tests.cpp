@@ -34,6 +34,7 @@ static void test_against_original() {
     Controller c;
     c.lim.settle = 0;         // additions of the port are switched off for this comparison
     c.lim.probe_timeout = 0;
+    c.lim.heat_after_cool = 300;  // value in the original
     c.begin(now);
     original::cfg = {0, 65, 65};
     original::state = original::ST_IDLE;
@@ -130,10 +131,17 @@ static void test_protections() {
     CHECK(b.c.state() == ST_COOL);
     b.run(1, 70, 30);
     CHECK(b.c.state() == ST_IDLE);
-    b.run(299, 70, 30);  // heater waits for the changeover time
-    CHECK(b.c.state() == ST_IDLE);
+    CHECK(b.c.heat_wait() == 120 && b.c.cool_wait() == 300);
+    b.run(119, 70, 30);  // heater waits for the changeover time
+    CHECK(b.c.state() == ST_IDLE && b.c.heat_wait() == 1);
     b.run(1, 70, 30);
-    CHECK(b.c.state() == ST_HEAT);
+    CHECK(b.c.state() == ST_HEAT && b.c.heat_wait() == 0);
+    b.run(30, 70, 70);  // heating stops: 60 s before the heater, 300 s before the compressor
+    CHECK(b.c.state() == ST_IDLE && b.c.heat_wait() == 60 && b.c.cool_wait() == 300);
+    b.run(299, 70, 70);
+    CHECK(b.c.state() == ST_IDLE && b.c.heat_wait() == 0 && b.c.cool_wait() == 1);
+    b.run(1, 70, 70);
+    CHECK(b.c.state() == ST_COOL);
   }
   {  // passing through Fridge on the way to Off does not start the compressor
     Bench b;

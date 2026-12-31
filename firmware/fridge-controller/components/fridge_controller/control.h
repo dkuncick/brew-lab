@@ -1,6 +1,7 @@
 #pragma once
 // Fermentation fridge control logic. Plain C++ with no ESPHome dependency, so it can be tested on a PC.
 // Ported from brewpi_uno.ino: beer/fridge cascade and compressor timing are unchanged.
+// The heater may start sooner after cooling (heat_after_cool, 300 s in the original).
 // Temperatures in degrees F. Times in milliseconds since boot unless noted.
 
 #include <cmath>
@@ -25,7 +26,8 @@ struct Limits {
   uint32_t min_cool_off = 300;
   uint32_t min_heat_on = 30;
   uint32_t min_heat_off = 60;
-  uint32_t switch_lockout = 300;  // idle time required between heating and cooling
+  uint32_t cool_after_heat = 300;  // idle time required before cooling after heating
+  uint32_t heat_after_cool = 120;  // idle time required before heating after cooling
   // Protections added in the port
   uint32_t settle = 3;          // no start until this long after a mode or setpoint change
   uint32_t probe_timeout = 10;  // a probe without a valid reading for this long is treated as missing
@@ -92,7 +94,7 @@ class Controller {
     const uint32_t in_state = secs_since_(state_since_);
     const bool settled = !changed_ || secs_since_(changed_at_) >= lim.settle;
     const bool cool_allowed = cool_fitted && settled && cool_wait() == 0;
-    const bool heat_allowed = heat_fitted && settled && heat_wait_() == 0;
+    const bool heat_allowed = heat_fitted && settled && heat_wait() == 0;
 
     switch (state_) {
       case ST_IDLE:
@@ -128,8 +130,17 @@ class Controller {
     if (state_ == ST_COOL)
       return 0;
     uint32_t w = cooled_ ? remaining_(last_cool_off_, lim.min_cool_off) : 0;
-    const uint32_t h = heated_ ? remaining_(last_heat_off_, lim.switch_lockout) : 0;
+    const uint32_t h = heated_ ? remaining_(last_heat_off_, lim.cool_after_heat) : 0;
     return h > w ? h : w;
+  }
+
+  // Seconds until the heater may start, 0 if it may start now or is running
+  uint32_t heat_wait() const {
+    if (state_ == ST_HEAT)
+      return 0;
+    uint32_t w = heated_ ? remaining_(last_heat_off_, lim.min_heat_off) : 0;
+    const uint32_t c = cooled_ ? remaining_(last_cool_off_, lim.heat_after_cool) : 0;
+    return c > w ? c : w;
   }
 
  protected:
@@ -159,11 +170,6 @@ class Controller {
   uint32_t remaining_(uint64_t since, uint32_t needed) const {
     const uint32_t s = secs_since_(since);
     return s >= needed ? 0 : needed - s;
-  }
-  uint32_t heat_wait_() const {
-    uint32_t w = heated_ ? remaining_(last_heat_off_, lim.min_heat_off) : 0;
-    const uint32_t c = cooled_ ? remaining_(last_cool_off_, lim.switch_lockout) : 0;
-    return c > w ? c : w;
   }
   void enter_(State s) {
     if (s == state_)

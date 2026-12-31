@@ -2,20 +2,22 @@
 
 ESPHome firmware for the fermentation fridge: a bare ESP32 (38-pin DevKit) in the power box, two DS18B20 probes, and two outputs for compressor and heater. The control loop and settings run on the ESP32. WiFi and Home Assistant are needed only to read values and change settings; without them, control continues with the last settings.
 
-Status: version 0.3.0. Compiles and passes the PC tests. This version has not yet run on hardware. Version 0.2.0, with the same pins and control logic, has been run on hardware: both probes, Home Assistant and the compressor output work.
+Status: version 0.3.0. Compiles and passes the PC tests. This version has not yet run on hardware. Version 0.2.0, with the same pins, has been run on hardware: both probes, Home Assistant and both outputs work.
 
 ## Operation
 
-Mode (Off, Beer, Fridge) and setpoints (0.5 °F steps) are changed in Home Assistant and stored on the ESP32. There is no display and there are no buttons on the controller. Home Assistant also shows beer and air temperature, air target, compressor wait, cooling, heating and probe missing.
+Mode (Off, Beer, Fridge) and setpoints (0.5 °F steps) are changed in Home Assistant and stored on the ESP32. There is no display and there are no buttons on the controller. Home Assistant also shows beer and air temperature, air target, compressor wait, heat wait, cooling, heating and probe missing.
 
 ## Control
 
 - **Beer mode**: the air target is the beer setpoint plus a proportional and an integral correction, limited to ± 10 °F around the setpoint. The air temperature is held at the target within 0.5 °F.
 - **Fridge mode**: the air temperature is held at the fridge setpoint.
-- **Compressor**: runs at least 3 min, stays off at least 5 min, and stays off for the first 5 min after power-up. Heating and cooling are separated by at least 5 min.
+- **Compressor**: runs at least 3 min, stays off at least 5 min, and stays off for the first 5 min after power-up. Cooling starts at least 5 min after heating ends.
+- **Heater**: runs at least 30 s and stays off at least 1 min. Heating starts at least 2 min after cooling ends or after power-up.
 
 All limits and timings are in `Limits` at the top of `components/fridge_controller/control.h`. The control logic and values match the earlier Arduino version. Differences:
 
+- Heating may start 2 min after cooling ends. The Arduino version waited 5 min.
 - Readings outside 0 to 120 °F are ignored. A DS18B20 that has just been reset can report 185 °F.
 - A probe without a valid reading for 10 s counts as missing. The outputs then switch off and Probe missing turns on in Home Assistant. The Arduino version switched off at the first bad reading.
 - No start within 3 s of a mode or setpoint change, so passing through a mode does not start the compressor.
@@ -60,5 +62,5 @@ The control code has no ESPHome dependency and is tested on a PC:
 g++ -std=c++20 -Wall -Wextra -o /tmp/fridge-tests tests/tests.cpp && /tmp/fridge-tests
 ```
 
-- Control: same decisions as the original Arduino functions (`tests/original_control.h`) over 800 h of simulated operation with random setpoints, modes and probe faults.
+- Control: same decisions as the original Arduino functions (`tests/original_control.h`) over 800 h of simulated operation with random setpoints, modes and probe faults, with the changeover time of the original.
 - Protections: lockouts, minimum run times, rejected readings, missing probes and setpoint limits.

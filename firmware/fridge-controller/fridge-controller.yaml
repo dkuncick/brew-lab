@@ -85,6 +85,8 @@ fridge_controller:
     name: Air target
   compressor_wait:
     name: Compressor wait
+  heat_wait:
+    name: Heat wait
   cooling:
     name: Cooling
   heating:

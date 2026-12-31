@@ -28,10 +28,12 @@ CONF_HEAT_PIN = "heat_pin"
 CONF_BEER_SETPOINT = "beer_setpoint"
 CONF_FRIDGE_SETPOINT = "fridge_setpoint"
 CONF_COMPRESSOR_WAIT = "compressor_wait"
+CONF_HEAT_WAIT = "heat_wait"
 CONF_COOLING = "cooling"
 CONF_HEATING = "heating"
 CONF_PROBE_MISSING = "probe_missing"
 TEMPERATURES = ("beer_temperature", "air_temperature", "air_target")
+WAITS = (CONF_COMPRESSOR_WAIT, CONF_HEAT_WAIT)
 BINARY = {
     CONF_COOLING: DEVICE_CLASS_COLD,
     CONF_HEATING: DEVICE_CLASS_HEAT,
@@ -64,11 +66,14 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Required(CONF_MODE): select.select_schema(ModeSelect),
         cv.Required(CONF_BEER_SETPOINT): SETPOINT_SCHEMA,
         cv.Required(CONF_FRIDGE_SETPOINT): SETPOINT_SCHEMA,
-        cv.Required(CONF_COMPRESSOR_WAIT): sensor.sensor_schema(
-            unit_of_measurement=UNIT_SECOND,
-            device_class=DEVICE_CLASS_DURATION,
-            accuracy_decimals=0,
-        ),
+        **{
+            cv.Required(key): sensor.sensor_schema(
+                unit_of_measurement=UNIT_SECOND,
+                device_class=DEVICE_CLASS_DURATION,
+                accuracy_decimals=0,
+            )
+            for key in WAITS
+        },
         **{
             cv.Required(key): sensor.sensor_schema(
                 unit_of_measurement=UNIT_F,
@@ -108,7 +113,7 @@ async def to_code(config):
         await cg.register_parented(num, var)
         cg.add(getattr(var, f"set_{key}_number")(num))
 
-    for key in (*TEMPERATURES, CONF_COMPRESSOR_WAIT):
+    for key in (*TEMPERATURES, *WAITS):
         cg.add(getattr(var, f"set_{key}_sensor")(await sensor.new_sensor(config[key])))
     for key in BINARY:
         sens = await binary_sensor.new_binary_sensor(config[key])

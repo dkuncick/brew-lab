@@ -126,6 +126,7 @@ void FridgeController::publish_(uint64_t now) {
   this->air_sensor_->publish_state(this->ctl_.air());
   this->target_sensor_->publish_state(this->ctl_.target());
   this->wait_sensor_->publish_state(this->ctl_.cool_wait());
+  this->heat_wait_sensor_->publish_state(this->ctl_.heat_wait());
   this->cooling_sensor_->publish_state(state == fridge::ST_COOL);
   this->heating_sensor_->publish_state(state == fridge::ST_HEAT);
   this->probe_sensor_->publish_state(this->ctl_.probe_missing());

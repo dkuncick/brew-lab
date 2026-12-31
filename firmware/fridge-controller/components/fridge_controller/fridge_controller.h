@@ -57,6 +57,7 @@ class FridgeController : public Component {
   void set_air_temperature_sensor(sensor::Sensor *s) { air_sensor_ = s; }
   void set_air_target_sensor(sensor::Sensor *s) { target_sensor_ = s; }
   void set_compressor_wait_sensor(sensor::Sensor *s) { wait_sensor_ = s; }
+  void set_heat_wait_sensor(sensor::Sensor *s) { heat_wait_sensor_ = s; }
   void set_cooling_sensor(binary_sensor::BinarySensor *s) { cooling_sensor_ = s; }
   void set_heating_sensor(binary_sensor::BinarySensor *s) { heating_sensor_ = s; }
   void set_probe_missing_sensor(binary_sensor::BinarySensor *s) { probe_sensor_ = s; }
@@ -84,6 +85,7 @@ class FridgeController : public Component {
   ModeSelect *mode_select_{nullptr};
   SetpointNumber *beer_number_{nullptr}, *fridge_number_{nullptr};
   sensor::Sensor *beer_sensor_{nullptr}, *air_sensor_{nullptr}, *target_sensor_{nullptr}, *wait_sensor_{nullptr};
+  sensor::Sensor *heat_wait_sensor_{nullptr};
   binary_sensor::BinarySensor *cooling_sensor_{nullptr}, *heating_sensor_{nullptr}, *probe_sensor_{nullptr};
 };
 

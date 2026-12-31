@@ -7,7 +7,7 @@ esphome:
   min_version: 2026.12.0
   project:
     name: dkuncick.fridge-controller
-    version: "0.3.0"
+    version: "0.3.1"
   includes:
     - <driver/gpio.h>
   # Probe supply on. The priority is above the 1-Wire bus (1000), which scans once at start-up.
@@ -42,6 +42,21 @@ wifi:
   reboot_timeout: 0s
 improv_serial:
 
+# Page on the local network: readings, settings and firmware upload.
+# The password comes from secrets.yaml, which is not in the repository.
+web_server:
+  version: 2
+  local: true  # page stored on the ESP32, no internet needed
+  auth:
+    type: digest
+    username: fridge
+    password: !secret web_password
+
+# An upload replaces only the application. WiFi credentials, the Home Assistant
+# encryption key and the settings are in a separate flash partition.
+ota:
+  - platform: web_server
+
 # The probes and the 4.7k pull-up are supplied from GPIO14 (see on_boot).
 one_wire:
   - platform: gpio
@@ -75,8 +90,10 @@ fridge_controller:
     name: Mode
   beer_setpoint:
     name: Beer setpoint
+    mode: box  # typed entry in Home Assistant
   fridge_setpoint:
     name: Fridge setpoint
+    mode: box
   beer_temperature:
     name: Beer temperature
   air_temperature:

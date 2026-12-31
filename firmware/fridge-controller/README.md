@@ -2,11 +2,13 @@
 
 ESPHome firmware for the fermentation fridge: a bare ESP32 (38-pin DevKit) in the power box, two DS18B20 probes, and two outputs for compressor and heater. The control loop and settings run on the ESP32. WiFi and Home Assistant are needed only to read values and change settings; without them, control continues with the last settings.
 
-Status: version 0.3.0. Compiles and passes the PC tests. This version has not yet run on hardware. Version 0.2.0, with the same pins, has been run on hardware: both probes, Home Assistant and both outputs work.
+Status: version 0.3.1. Compiles and passes the PC tests. This version has not yet run on hardware. Version 0.3.0, with the same pins and control logic, runs on the controller with both probes and Home Assistant.
 
 ## Operation
 
-Mode (Off, Beer, Fridge) and setpoints (0.5 °F steps) are changed in Home Assistant and stored on the ESP32. There is no display and there are no buttons on the controller. Home Assistant also shows beer and air temperature, air target, compressor wait, heat wait, cooling, heating and probe missing.
+Mode (Off, Beer, Fridge) and setpoints (typed, 32 to 90 °F in 0.5 °F steps) are changed in Home Assistant and stored on the ESP32. There is no display and there are no buttons on the controller. Home Assistant also shows beer and air temperature, air target, compressor wait, heat wait, cooling, heating and probe missing.
+
+The controller also serves a page on the local network with the same readings and settings, for use when Home Assistant is down. The Visit link on the device page in Home Assistant opens it. The user name is `fridge` and the password is the one set at build time.
 
 ## Control
 
@@ -42,17 +44,31 @@ GPIO13 and GPIO26 are not driven while the ESP32 starts, so each driver board ha
 
 ## Install
 
+Create `secrets.yaml` in this folder with the password for the controller page. The file is git-ignored. The built firmware files contain the password, so they are not published.
+
+```
+web_password: "..."
+```
+
 Build with ESPHome 2026.12 or later, in this folder:
 
 ```
 esphome compile fridge-controller.yaml
 ```
 
-Output: `.esphome/build/fridge-controller/build/firmware.factory.bin`. For a browser install, connect the ESP32 by USB, open https://web.esphome.io in Chrome or Edge, select Connect, choose the serial port, select Install and choose the file.
+Output in `.esphome/build/fridge-controller/build/`: `firmware.factory.bin` for USB and `firmware.ota.bin` for WiFi.
+
+Probe addresses are set in `fridge-controller.yaml`. The start-up log lists the addresses found on the bus.
+
+### Over USB
+
+Needed once, for the first version with WiFi updates (0.3.1), and as a fallback. Connect the ESP32 by USB, open https://web.esphome.io in Chrome or Edge, select Connect, choose the serial port, select Install and choose `firmware.factory.bin`. The USB install can erase the WiFi credentials and the Home Assistant encryption key.
 
 WiFi credentials are entered in the browser after the install and stored on the ESP32. Home Assistant sets the API encryption key when the device is added. Neither is in this repository.
 
-Probe addresses are set in `fridge-controller.yaml`. The start-up log lists the addresses found on the bus.
+### Over WiFi
+
+On the controller page, choose `firmware.ota.bin` under OTA Update and select Update. The WiFi credentials, the encryption key and the settings are kept. The controller restarts at the end, so the outputs switch off and the power-up lockouts apply.
 
 ## Tests
 

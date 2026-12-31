@@ -1,7 +1,8 @@
 #pragma once
 // Fermentation fridge control logic. Plain C++ with no ESPHome dependency, so it can be tested on a PC.
 // Ported from brewpi_uno.ino: beer/fridge cascade and compressor timing are unchanged.
-// The heater may start sooner after cooling (heat_after_cool, 300 s in the original).
+// The heater may start sooner after cooling (heat_after_cool, 300 s in the original),
+// and the integral stops at the air target limit (anti_windup).
 // Temperatures in degrees F. Times in milliseconds since boot unless noted.
 
 #include <cmath>
@@ -21,6 +22,7 @@ struct Limits {
   float max_diff = 10.0f;   // air target stays within this distance of the beer setpoint
   float kp = 5.0f;          // degrees of air target per degree of beer error
   float ki = 0.0025f;       // per degree-second
+  bool anti_windup = true;  // the integral does not grow while the air target is at its limit
   // Compressor and heater timing, seconds
   uint32_t min_cool_on = 180;
   uint32_t min_cool_off = 300;
@@ -84,7 +86,12 @@ class Controller {
     if (mode == MODE_BEER) {
       const float integral_limit = lim.max_diff / lim.ki;
       const float err = beer_sp - beer_;
-      integral_ = clamp_(integral_ + err * dt, -integral_limit, integral_limit);
+      const float next = clamp_(integral_ + err * dt, -integral_limit, integral_limit);
+      const float correction = lim.kp * err + lim.ki * next;
+      // At the limit, only changes that lead away from it are accepted
+      const bool winding_up = (correction > lim.max_diff && err > 0) || (correction < -lim.max_diff && err < 0);
+      if (!lim.anti_windup || !winding_up)
+        integral_ = next;
       target_ = clamp_(beer_sp + lim.kp * err + lim.ki * integral_, beer_sp - lim.max_diff, beer_sp + lim.max_diff);
     } else {
       integral_ = 0;

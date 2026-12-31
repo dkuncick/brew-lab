@@ -7,9 +7,7 @@ import esphome.config_validation as cv
 from esphome.const import (
     CONF_ID,
     CONF_MODE,
-    DEVICE_CLASS_COLD,
     DEVICE_CLASS_DURATION,
-    DEVICE_CLASS_HEAT,
     DEVICE_CLASS_PROBLEM,
     DEVICE_CLASS_TEMPERATURE,
     STATE_CLASS_MEASUREMENT,
@@ -34,9 +32,10 @@ CONF_HEATING = "heating"
 CONF_PROBE_MISSING = "probe_missing"
 TEMPERATURES = ("beer_temperature", "air_temperature", "air_target")
 WAITS = (CONF_COMPRESSOR_WAIT, CONF_HEAT_WAIT)
+# Without a device class, Home Assistant shows On and Off
 BINARY = {
-    CONF_COOLING: DEVICE_CLASS_COLD,
-    CONF_HEATING: DEVICE_CLASS_HEAT,
+    CONF_COOLING: cv.UNDEFINED,
+    CONF_HEATING: cv.UNDEFINED,
     CONF_PROBE_MISSING: DEVICE_CLASS_PROBLEM,
 }
 

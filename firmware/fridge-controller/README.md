@@ -2,7 +2,7 @@
 
 ESPHome firmware for the fermentation fridge: ESP32, two DS18B20 probes, Adafruit 16x2 LCD shield with five buttons, and two outputs for compressor and heater. The control loop, display, buttons and settings run on the ESP32. WiFi and Home Assistant are optional and only read values and change settings.
 
-Status: version 0.1.0. Compiles and passes the PC tests. Not yet run on hardware.
+Status: version 0.2.0. Compiles and passes the PC tests. This version has not yet run on hardware.
 
 ## Operation
 
@@ -32,11 +32,12 @@ All limits and timings are in `Limits` at the top of `components/fridge_controll
 | Function | GPIO |
 |---|---|
 | I2C SDA / SCL (LCD shield, address 0x20, through a 3.3 V to 5 V level shifter) | 21 / 22 |
-| Compressor output, active high | 25 |
+| Compressor output, active high | 13 |
 | Heater output, active high | 26 |
-| 1-Wire data, both probes, 4.7 kΩ pull-up | 27 |
+| 1-Wire data, both probes, 4.7 kΩ pull-up to GPIO14 | 27 |
+| Probe supply, 3.3 V, both probes and the pull-up | 14 |
 
-GPIO25 and GPIO26 float while the ESP32 starts, so the driver boards need pull-down resistors.
+GPIO13 and GPIO26 are not driven while the ESP32 starts, so the driver boards need pull-down resistors. GPIO14 is set high before the 1-Wire bus is scanned and stays high.
 
 ## Install
 

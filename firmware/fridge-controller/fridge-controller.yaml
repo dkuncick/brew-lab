@@ -7,7 +7,17 @@ esphome:
   min_version: 2026.12.0
   project:
     name: dkuncick.fridge-controller
-    version: "0.1.0"
+    version: "0.2.0"
+  includes:
+    - <driver/gpio.h>
+  # Probe supply on. The priority is above the 1-Wire bus (1000), which scans once at start-up.
+  on_boot:
+    priority: 1100
+    then:
+      - lambda: |-
+          gpio_set_level(GPIO_NUM_14, 1);
+          gpio_set_direction(GPIO_NUM_14, GPIO_MODE_OUTPUT);
+          delay(20);  // DS18B20 power-up
 
 esp32:
   board: esp32dev
@@ -37,6 +47,7 @@ i2c:
   scl: GPIO22
   frequency: 100kHz  # 10k pull-ups on the level shifter
 
+# The probes and the 4.7k pull-up are supplied from GPIO14 (see on_boot).
 one_wire:
   - platform: gpio
     pin: GPIO27
@@ -64,7 +75,7 @@ fridge_controller:
   address: 0x20
   beer_probe: beer_probe
   air_probe: air_probe
-  cool_pin: GPIO25
+  cool_pin: GPIO13
   heat_pin: GPIO26
   mode:
     name: Mode

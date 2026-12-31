@@ -15,7 +15,6 @@ struct Limits {
   // Setpoints
   float sp_min = 32.0f;
   float sp_max = 90.0f;
-  float sp_step = 0.5f;
   // Cascade: air target = beer setpoint + kp * error + ki * integral
   float hysteresis = 0.5f;  // on/off band around the air target
   float max_diff = 10.0f;   // air target stays within this distance of the beer setpoint
@@ -28,7 +27,7 @@ struct Limits {
   uint32_t min_heat_off = 60;
   uint32_t switch_lockout = 300;  // idle time required between heating and cooling
   // Protections added in the port
-  uint32_t settle = 3;          // no start until this long after a button press or remote change
+  uint32_t settle = 3;          // no start until this long after a mode or setpoint change
   uint32_t probe_timeout = 10;  // a probe without a valid reading for this long is treated as missing
   float reading_min = 0.0f;     // readings outside this range are rejected. A DS18B20 that has
   float reading_max = 120.0f;   // just been reset can report 185 F (85 C).
@@ -64,16 +63,8 @@ class Controller {
     changed_ = true;
   }
 
-  // Setpoint of the temperature being controlled
   void set_beer_sp(float v, uint64_t now) { set_sp_(beer_sp, v, now); }
   void set_fridge_sp(float v, uint64_t now) { set_sp_(fridge_sp, v, now); }
-  float active_sp() const { return mode == MODE_FRIDGE ? fridge_sp : beer_sp; }
-  void step_active_sp(int steps, uint64_t now) {
-    if (mode == MODE_BEER)
-      set_beer_sp(beer_sp + steps * lim.sp_step, now);
-    else if (mode == MODE_FRIDGE)
-      set_fridge_sp(fridge_sp + steps * lim.sp_step, now);
-  }
 
   // Called about once per second. dt in seconds.
   void tick(uint64_t now, float dt) {
@@ -126,7 +117,6 @@ class Controller {
   float air() const { return air_; }
   float target() const { return target_; }
   float integral() const { return integral_; }
-  uint32_t in_state() const { return secs_since_(state_since_); }
 
   // The air probe is needed in both modes, the beer probe only in beer mode.
   bool probe_missing() const {
@@ -140,11 +130,6 @@ class Controller {
     uint32_t w = cooled_ ? remaining_(last_cool_off_, lim.min_cool_off) : 0;
     const uint32_t h = heated_ ? remaining_(last_heat_off_, lim.switch_lockout) : 0;
     return h > w ? h : w;
-  }
-
-  // Cooling is called for but the compressor is still locked out
-  bool waiting() const {
-    return state_ == ST_IDLE && !std::isnan(target_) && air_ > target_ + lim.hysteresis && cool_wait() > 0;
   }
 
  protected:

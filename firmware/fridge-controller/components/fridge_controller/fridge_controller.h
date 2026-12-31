@@ -1,8 +1,7 @@
 #pragma once
-// Connects the control, screen, button and LCD code to ESPHome.
+// Connects the control code to ESPHome.
 
 #include "esphome/components/binary_sensor/binary_sensor.h"
-#include "esphome/components/i2c/i2c.h"
 #include "esphome/components/number/number.h"
 #include "esphome/components/select/select.h"
 #include "esphome/components/sensor/sensor.h"
@@ -11,10 +10,7 @@
 #include "esphome/core/helpers.h"
 #include "esphome/core/preferences.h"
 
-#include "buttons.h"
 #include "control.h"
-#include "lcd.h"
-#include "screen.h"
 
 namespace esphome::fridge_controller {
 
@@ -40,7 +36,7 @@ struct Settings {
   float fridge_sp;
 } PACKED;
 
-class FridgeController : public Component, public i2c::I2CDevice {
+class FridgeController : public Component {
  public:
   void setup() override;
   void loop() override;
@@ -70,31 +66,17 @@ class FridgeController : public Component, public i2c::I2CDevice {
   void request_setpoint(bool fridge, float value);
 
  protected:
-  struct LcdWriter {
-    FridgeController *parent;
-    bool operator()(uint8_t reg, const uint8_t *data, size_t len) const {
-      return parent->write_register(reg, data, len) == i2c::ERROR_OK;
-    }
-  };
-
   void settings_changed_(uint64_t now);
   void save_if_due_(uint64_t now);
   void write_outputs_();
   void publish_settings_();
   void publish_(uint64_t now);
-  void update_shield_(uint64_t now);
-  void shield_lost_(uint64_t now);
-  fridge::View view_() const;
 
   fridge::Controller ctl_;
-  fridge::Buttons buttons_;
-  fridge::Lcd<LcdWriter> lcd_{LcdWriter{this}};
-  fridge::Frame frame_{};
 
   ESPPreferenceObject pref_;
-  uint64_t last_tick_ = 0, last_publish_ = 0, last_buttons_ = 0, last_frame_ = 0, last_check_ = 0;
-  uint64_t changed_at_ = 0, shield_retry_ = 0;
-  bool dirty_ = false, shield_ok_ = false;
+  uint64_t last_tick_ = 0, last_publish_ = 0, changed_at_ = 0;
+  bool dirty_ = false;
   fridge::State shown_state_ = fridge::ST_IDLE;
 
   sensor::Sensor *beer_probe_{nullptr}, *air_probe_{nullptr};

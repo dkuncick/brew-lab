@@ -1,4 +1,4 @@
-# Fermentation fridge controller, ESP32 (38-pin DevKit).
+# Fermentation fridge controller, bare ESP32 (38-pin DevKit) in the power box.
 # Control runs entirely on the ESP32. WiFi and Home Assistant are optional.
 
 esphome:
@@ -7,7 +7,7 @@ esphome:
   min_version: 2026.12.0
   project:
     name: dkuncick.fridge-controller
-    version: "0.2.0"
+    version: "0.3.0"
   includes:
     - <driver/gpio.h>
   # Probe supply on. The priority is above the 1-Wire bus (1000), which scans once at start-up.
@@ -42,11 +42,6 @@ wifi:
   reboot_timeout: 0s
 improv_serial:
 
-i2c:
-  sda: GPIO21
-  scl: GPIO22
-  frequency: 100kHz  # 10k pull-ups on the level shifter
-
 # The probes and the 4.7k pull-up are supplied from GPIO14 (see on_boot).
 one_wire:
   - platform: gpio
@@ -72,7 +67,6 @@ sensor:
       - lambda: return x * 1.8f + 32.0f;
 
 fridge_controller:
-  address: 0x20
   beer_probe: beer_probe
   air_probe: air_probe
   cool_pin: GPIO13

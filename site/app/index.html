@@ -124,6 +124,7 @@ button.x:focus-visible{opacity:1;color:var(--warn)}
 td:has(>button.x){width:56px;padding-left:16px;text-align:right}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .scroll{overflow-x:auto}
+@media(min-width:601px){.lib td:first-child{min-width:11em}.lib td:nth-child(2),.lib td:nth-child(n+3):nth-child(-n+7){min-width:6em}.lib td:nth-child(8){min-width:12em}.lib td:nth-child(9){min-width:10em}}
 table{border-collapse:collapse;width:100%}
 th{font-size:var(--fs-small);font-weight:600;color:var(--soft);text-align:left;padding:6px;border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:middle}

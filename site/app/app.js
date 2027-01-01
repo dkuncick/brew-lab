@@ -1,7 +1,7 @@
 // Brew lab — app shell and views. Runs entirely in the browser; data in store.js, Drive sync in drive.js.
 {
 'use strict';
-const C = window.Chem;
+const C = window.Chem, Y = window.Yeast;
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -10,54 +10,47 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.14.2';
+const APP_VERSION = '1.15.0';
 
 // ---------- Defaults ----------
+// Efficiency, kettle loss and boil-off: the recipe basis of Brewing Classic Styles (pp 40–41) until measured.
 const DEF_EQ = {
-  name: 'Brewery',
-  mashTun: '10 gal Igloo cooler with braided stainless hose', mashTunL: 10 * GAL, mashDeadL: 0.1 * GAL, sparge: 'Batch sparge',
-  kettle: 'Keggle with valve, sight glass and thermometer; propane burner', kettleL: 15.5 * GAL, kettleLossL: 0.75 * GAL,
-  boilOffLph: 1.25 * GAL, effPct: 72, absorbLpkg: 0.12 * GAL * LB, thicknessLpkg: 1.5 / 4 * GAL * LB, shrinkPct: 4,
-  chiller: 'Immersion chiller', fermenter: '6.5 gal glass carboy', fermenterL: 6.5 * GAL, fermControl: 'Temperature-controlled fridge', flaskL: 2, stirPlate: true,
+  name: 'Brewery', defs: 2,
+  mashTun: '10 gal Igloo cooler with braided stainless hose', mashTunL: 10 * GAL, mashDeadL: '', sparge: 'Batch sparge',
+  kettle: 'Keggle with valve, sight glass and thermometer; propane burner', kettleL: 15.5 * GAL, kettleLossL: 0.5 * GAL,
+  boilOffLph: 1.05 * GAL, effPct: 70, absorbLpkg: 0.125 * GAL * LB, thicknessLpkg: 1.5 / 4 * GAL * LB, shrinkPct: 4,
+  chiller: 'Immersion chiller', fermenter: '6.5 gal glass carboy', fermenterL: 6.5 * GAL, fermControl: 'Temperature-controlled fridge', flaskL: '', stirPlate: true,
   batchL: 5 * GAL, boilMin: 60, packaging: 'Keg', waterSource: 'ro', roRate: '', strikeAdjC: 0,
   custom: { Ca: '', Mg: '', Na: '', Cl: '', SO4: '', alk: '', pH: '' }, notes: ''
 };
-const malt = (name, kind, L, ppg, extra = {}) => ({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, kind, L, ppg, ...C.estimateMalt(kind, L), acidPct: kind === 'acid' ? 3 : 0, src: 'est', ...extra });
+// Color [°L] and extract [ppg] from maltsters' data (extract % dry basis × 46.2 / 100); pH and buffering from the malt's published group (chem.js).
+const malt = (name, kind, L, ppg, grp) => { const q = C.groupById(grp); return { id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, kind, L, ppg, pHDI: q.pHDI, b: q.b, acidPct: kind === 'acid' ? 3 : 0, src: grp }; };
 const DEF_MALTS = [
-  malt('Pilsner malt', 'base', 1.6, 37), malt('Pale ale malt', 'base', 3, 37), malt('Vienna malt', 'base', 3.5, 36),
-  malt('Munich light (Type I)', 'base', 6, 37), malt('Munich dark (Type II)', 'base', 9, 37), malt('Melanoidin malt', 'base', 27, 33),
-  malt('Aromatic malt', 'base', 20, 36),
-  malt('CaraMunich I', 'crystal', 34, 34), malt('CaraMunich II', 'crystal', 46, 34), malt('CaraMunich III', 'crystal', 57, 34),
-  malt('Caramel 60', 'crystal', 60, 34), malt('Chocolate malt', 'roast', 350, 28), malt('Carafa Special II (dehusked)', 'roast', 425, 32),
-  malt('Roasted barley', 'roast', 500, 25), malt('Acidulated malt (Sauermalz)', 'acid', 2, 33),
+  malt('Pilsner malt', 'base', 1.6, 37, 'pils'), malt('Pale ale malt', 'base', 3, 37, 'vienna'), malt('Vienna malt', 'base', 3.5, 36, 'vienna'),
+  malt('Munich light (Type I)', 'base', 6, 36, 'munich'), malt('Munich dark (Type II)', 'base', 9, 37, 'munich'), malt('Melanoidin malt', 'base', 27, 35, 'melanoidin'),
+  malt('Aromatic malt', 'base', 20, 35, 'aromatic'),
+  malt('CaraMunich I', 'crystal', 34, 34, 'c40'), malt('CaraMunich II', 'crystal', 46, 34, 'c40'), malt('CaraMunich III', 'crystal', 57, 34, 'c60'),
+  malt('Caramel 60', 'crystal', 60, 36, 'c60'), malt('Chocolate malt', 'roast', 350, 34, 'roast'), malt('Carafa Special II (dehusked)', 'roast', 415, 34, 'roast'),
+  malt('Roasted barley', 'roast', 430, 30, 'rbarley'), malt('Acidulated malt (Sauermalz)', 'acid', 2, 35, 'pils'),
 ];
-// Also sold as / substitutes, by malt id (seeded into the library; editable).
+// Other names and malts of the same type and similar color, by malt id (seeded into the library; editable).
 const MALT_SUBS = {
   'pilsner-malt': 'Pilsen malt, Pils 2-row', 'pale-ale-malt': 'Maris Otter, Golden Promise, UK pale',
   'vienna-malt': 'Vienna (Weyermann, Best, Briess)', 'munich-light-type-i-': 'Munich I, light Munich ~6 °L',
-  'munich-dark-type-ii-': 'Munich II, dark Munich ~10 °L', 'melanoidin-malt': 'Aromatic malt (Dingemans, Briess)',
-  'aromatic-malt': 'Melanoidin malt (Weyermann)', 'caramunich-i': 'Crystal / caramel 30–40 °L',
+  'munich-dark-type-ii-': 'Munich II, dark Munich ~10 °L', 'melanoidin-malt': 'Aromatic malt (20–26 °L)',
+  'aromatic-malt': 'Melanoidin malt (23–31 °L)', 'caramunich-i': 'Crystal / caramel 30–40 °L',
   'caramunich-ii': 'Crystal / caramel 40–50 °L', 'caramunich-iii': 'Crystal / caramel 60 °L',
-  'caramel-60': 'CaraMunich III (~57 °L), crystal 60', 'chocolate-malt': 'Pale chocolate (lighter), Carafa I',
-  'carafa-special-ii-dehusked-': 'Dehusked black malt (Blackprinz, Midnight Wheat)', 'roasted-barley': 'Black barley (darker)',
-  'acidulated-malt-sauermalz-': 'Acid malt, Sauermalz',
+  'caramel-60': 'CaraMunich III (~57 °L), crystal 60', 'acidulated-malt-sauermalz-': 'Acid malt, Sauermalz',
 };
 for (const m of DEF_MALTS) m.subs = MALT_SUBS[m.id] || '';
-const PRESETS = [
-  { id: 'dunkel', name: 'Dunkel / Schwarzbier', t: { Ca: 50, Mg: 5, Na: 10, Cl: 70, SO4: 40 } },
-  { id: 'bock', name: 'Bock / Doppelbock', t: { Ca: 50, Mg: 5, Na: 10, Cl: 75, SO4: 30 } },
-  { id: 'alt', name: 'Altbier', t: { Ca: 60, Mg: 5, Na: 10, Cl: 50, SO4: 75 } },
-  { id: 'scot', name: 'Scottish ale', t: { Ca: 50, Mg: 5, Na: 25, Cl: 70, SO4: 35 } },
-  { id: 'bal', name: 'Balanced', t: { Ca: 50, Mg: 5, Na: 10, Cl: 60, SO4: 60 } },
-  { id: 'soft', name: 'Soft lager', t: { Ca: 20, Mg: 3, Na: 5, Cl: 20, SO4: 20 } },
-];
 const STAGES = [
-  ['water', 'Water (RO check)'], ['strike', 'Strike water'], ['mashin', 'Mash-in'], ['mash15', 'Mash, 10–15 min'], ['mashend', 'Mash, end'], ['sparge', 'Late runnings'],
+  ['water', 'Water (RO check)'], ['strike', 'Strike water'], ['mashin', 'Mash-in'], ['mash15', 'Mash, about 10 min'], ['mashend', 'Mash, end'], ['sparge', 'Late runnings'],
   ['preboil', 'Pre-boil'], ['knockout', 'Knockout'], ['chill', 'Chilled wort'], ['ferm', 'Into fermenter'], ['fermcheck', 'Fermentation check'], ['final', 'Final'], ['other', 'Other'],
 ];
 const QTYS = [['pH', 'pH'], ['sg', 'Gravity (SG)'], ['temp', 'Temperature'], ['vol', 'Volume'], ['tds', 'TDS'], ['acid', 'Acid added'], ['o2', 'Oxygenation time'], ['note', 'Note only']];
 const YFORMS = [['dry', 'Dry'], ['liquid', 'Liquid'], ['slurry', 'Harvested slurry']];
-const AIR = [['stir', 'Stir plate'], ['shake', 'Shaken regularly'], ['none', 'No agitation']];
+const AIR = [['stir', 'Stir plate'], ['none', 'No agitation']];
+const ACID_FIRST = 0.75; // app setting: share of the acid dose added to the strike water
 const HOPUSE = ['Boil', 'Whirlpool', 'First wort', 'Dry hop'];
 const STATUS = ['Planning', 'Brew day', 'Fermenting', 'Conditioning', 'On tap', 'Finished'];
 // Section opened by default for each status.
@@ -66,28 +59,63 @@ const defaultView = b => STATUS_VIEW[b?.status] || 'recipe';
 const BATCH_VIEWS = ['recipe', 'water', 'yeast', 'shop', 'sheet', 'brewday', 'ferment', 'notebook'];
 const stageName = id => (STAGES.find(s => s[0] === id) || ['', id])[1];
 
+const NO_TARGET = { Ca: '', Mg: '', Na: '', Cl: '', SO4: '' }; // until a style or an entry sets the targets
 function newBatch(name = 'New batch') {
   return {
     id: uid(), name, style: '', date: localDate(), status: 'Planning', created: new Date().toISOString(),
     batchL: S.eq.batchL, boilMin: S.eq.boilMin, grains: [],
-    water: { source: S.eq.waterSource || 'ro', tsrc: 'style', target: { ...PRESETS[4].t }, enabled: ['gyp', 'cacl', 'eps', 'nacl'], mode: 'auto', manual: {}, split: 'volume', soda: 0, lime: 0, mashPH: 5.4, acid: 'lac88', acidPlan: null, trimPH: '' },
+    water: { source: S.eq.waterSource || 'ro', tsrc: 'style', target: { ...NO_TARGET }, enabled: ['gyp', 'cacl', 'eps', 'nacl'], mode: 'auto', manual: {}, split: 'volume', soda: 0, lime: 0, mashPH: '', acid: 'lac88', acidPlan: null, trimPH: '' },
     hops: [], yeast: newYeast(), extras: [],
     shop: { have: {} },
     // Reserved for the fridge link (later phase): fermentation plan and readings archived from Home Assistant.
     ferm: { plan: [], readings: [], source: null },
-    mash: { tempC: 66.7, min: 60, grainC: 20, spargeC: 77 }, family: '',
+    mash: { tempC: 66.7, min: 60, grainC: '', spargeC: 77 }, family: '',
     pack: { date: '', method: 'Keg', volL: '', co2: '', notes: '' }, brewday: { step: 0, timers: {}, fired: {}, hopsIn: {} },
-    log: [], notes: '', tasting: '', schema: 1
+    log: [], notes: '', tasting: '', schema: 2
   };
 }
-function newYeast() { return { name: '', lab: '', lot: '', form: 'dry', kind: 'ale', strainId: '', mfgDate: '', packs: 1, packCellsB: 100, rateId: 'auto', dry: { sachetG: 11.5, cellsPerG: 10, doseMin: 50, doseMax: 80, rehydC: '25–29' }, slurry: { mL: '', harvested: '', concBpmL: 1, viabPct: 90 }, starter: { use: false, steps: [], pitchTime: '18:00', crash: true }, log: { pitchC: '', pitchAt: '', activeAt: '', notes: '' } }; }
+// Blank yeast values use the producer's data for the strain (yeast.js); an entry replaces them.
+function newYeast() { return { name: '', lab: '', lot: '', form: 'dry', kind: 'ale', strainId: '', mfgDate: '', packs: 1, packCellsB: '', viabPct: '', tMinC: '', tMaxC: '', rateId: 'auto', dry: { sachetG: 11.5, cellsPerG: '', doseMin: '', doseMax: '', rehydC: '' }, slurry: { mL: '', harvested: '', concBpmL: '', viabPct: '' }, starter: { use: false, steps: [], pitchTime: '18:00', crash: true }, log: { pitchC: '', pitchAt: '', activeAt: '', notes: '' } }; }
 // Yeast records from before the Yeast page: keep values, add new fields, move starterL into a starter step.
 function upgradeYeast(y) {
   const d = newYeast(); y = y || {};
   const out = { ...d, ...y, dry: { ...d.dry, ...(y.dry || {}) }, slurry: { ...d.slurry, ...(y.slurry || {}) }, starter: { ...d.starter, ...(y.starter || {}) }, log: { ...d.log, ...(y.log || {}) } };
   if (+y.starterL > 0 && !(y.starter?.steps?.length)) { out.starter.use = true; out.starter.steps = [{ L: +y.starterL, sg: 1.037, air: 'stir' }]; }
   delete out.starterL;
+  if (out.rateId === 'min') out.rateId = 'auto'; // rate removed in 1.15
   return out;
+}
+// Values an app version before 1.15 filled in without a source. Each is replaced once (defs / v / schema 2) and only
+// where the stored value still equals the old default: entered and measured values stay.
+const isPlan = b => !b.status || b.status === 'Planning';
+const same = (x, y) => x !== '' && x != null && Math.abs(+x - y) < 1e-6 * Math.max(1, Math.abs(y));
+const OLD_SUBS = { 'melanoidin-malt': 'Aromatic malt (Dingemans, Briess)', 'aromatic-malt': 'Melanoidin malt (Weyermann)', 'chocolate-malt': 'Pale chocolate (lighter), Carafa I', 'carafa-special-ii-dehusked-': 'Dehusked black malt (Blackprinz, Midnight Wheat)', 'roasted-barley': 'Black barley (darker)' };
+const OLD_MALT = { 'munich-light-type-i-': { ppg: 37 }, 'chocolate-malt': { ppg: 28 }, 'carafa-special-ii-dehusked-': { L: 425, ppg: 32 }, 'melanoidin-malt': { ppg: 33 }, 'aromatic-malt': { ppg: 36 }, 'caramel-60': { ppg: 34 }, 'roasted-barley': { L: 500, ppg: 25 }, 'acidulated-malt-sauermalz-': { ppg: 33 } };
+function upgradeEq(eq) {
+  if ((+eq.defs || 1) >= 2) return eq;
+  for (const [k, v] of Object.entries({ effPct: 72, boilOffLph: 1.25 * GAL, kettleLossL: 0.75 * GAL, mashDeadL: 0.1 * GAL, absorbLpkg: 0.12 * GAL * LB, flaskL: 2 })) if (same(eq[k], v)) eq[k] = DEF_EQ[k];
+  eq.defs = 2; return eq;
+}
+function upgradeMalt(m, id) {
+  const d = DEF_MALTS.find(x => x.id === id);
+  for (const [k, v] of Object.entries(OLD_MALT[id] || {})) if (same(m[k], v)) m[k] = d[k];
+  if (m.src === 'est') Object.assign(m, d ? { pHDI: d.pHDI, b: d.b, src: d.src } : { pHDI: '', b: '', src: '' });
+  if (OLD_SUBS[id] && m.subs === OLD_SUBS[id]) m.subs = MALT_SUBS[id] || '';
+  return m;
+}
+function upgradePlan(b) {
+  const y = b.yeast, x = Y.strainFor(y.name);
+  if (!y.strainId && x) y.strainId = x.id;
+  if (same(y.packCellsB, 100)) y.packCellsB = '';
+  const st = Y.STRAINS.find(q => q.id === y.strainId), D = y.dry;
+  if (same(D.cellsPerG, 10)) D.cellsPerG = '';
+  if ((same(D.doseMin, 50) && same(D.doseMax, 80)) || (st?.dose && same(D.doseMin, st.dose[0]) && same(D.doseMax, st.dose[1]))) D.doseMin = D.doseMax = '';
+  if (D.rehydC === '25–29') D.rehydC = '';
+  if (same(y.slurry.concBpmL, 1)) y.slurry.concBpmL = '';
+  if (same(y.slurry.viabPct, 90)) y.slurry.viabPct = '';
+  if (same(b.mash.grainC, 20)) b.mash.grainC = '';
+  for (const g of b.grains) upgradeMalt(g, g.maltId);
+  b.family = Styles.byId(b.family)?.id || '';
 }
 // Fill in fields added after a batch was first saved, so old files keep working.
 function upgradeBatch(b) {
@@ -95,11 +123,14 @@ function upgradeBatch(b) {
   b.yeast = upgradeYeast(b.yeast); delete b.yeast.ogOverride; // OG comes from the recipe only (1.10)
   b.ferm ??= { plan: [], readings: [], source: null };
   b.log ??= []; b.grains ??= []; b.schema ??= 1;
-  b.mash = { tempC: 66.7, min: 60, grainC: 20, spargeC: 77, ...(b.mash || {}) };
+  b.mash = { tempC: 66.7, min: 60, grainC: '', spargeC: 77, ...(b.mash || {}) };
   b.family ??= '';
+  for (const st of b.yeast.starter.steps) if (st.air === 'shake') st.air = 'none'; // shaken option removed in 1.15
   if (b.water) { b.water.tsrc ??= (b.water.done?.target || (b.water.preset && b.water.preset !== 'bal')) ? 'edited' : 'style'; delete b.water.preset; } // 1.14: targets follow the style unless edited
   b.pack = { date: '', method: 'Keg', volL: '', co2: '', notes: '', ...(b.pack || {}) };
   b.brewday = { step: 0, timers: {}, fired: {}, hopsIn: {}, ...(b.brewday || {}) };
+  // Batches already brewed keep the values they were brewed with.
+  if ((+b.schema || 1) < 2 && isPlan(b)) { upgradePlan(b); b.schema = 2; }
   return b;
 }
 
@@ -137,7 +168,7 @@ const pend = {};
 const keyOf = path => path.startsWith('batches/') ? 'batch:' + path.slice(8) : path.slice(4);
 function docFor(path) {
   if (path === 'app/equipment') return S.eq;
-  if (path === 'app/malts') return { list: S.malts };
+  if (path === 'app/malts') return { v: 2, list: S.malts };
   if (path === 'app/settings') return S.settings;
   return S.batches[path.split('/')[1]];
 }
@@ -221,8 +252,9 @@ document.addEventListener('pointerdown', e => {
 
 function readAll() {
   const eq = Store.get('equipment'), ml = Store.get('malts'), st = Store.get('settings');
-  S.eq = { ...structuredClone(DEF_EQ), ...(eq || {}) };
+  S.eq = upgradeEq({ ...structuredClone(DEF_EQ), defs: eq ? 1 : 2, ...(eq || {}) });
   S.malts = Array.isArray(ml?.list) ? ml.list : structuredClone(DEF_MALTS);
+  if (Array.isArray(ml?.list) && (+ml.v || 1) < 2) for (const m of S.malts) upgradeMalt(m, m.id);
   for (const m of S.malts) if (m.subs === undefined) m.subs = MALT_SUBS[m.id] || '';
   if (Array.isArray(ml?.list) && !S.malts.some(m => m.id === 'aromatic-malt')) S.malts.splice(S.malts.findIndex(m => m.id === 'melanoidin-malt') + 1 || S.malts.length, 0, structuredClone(DEF_MALTS.find(m => m.id === 'aromatic-malt')));
   S.settings = { units: 'us', ha: { url: '', beerEntity: '', fridgeEntity: '', setpointEntity: '' }, ...(st || {}) };
@@ -263,11 +295,11 @@ function source(b) {
   if (s === 'custom') { const c = S.eq.custom || {}; return { Ca: +c.Ca || 0, Mg: +c.Mg || 0, Na: +c.Na || 0, Cl: +c.Cl || 0, SO4: +c.SO4 || 0, alk: +c.alk || 0, pH: +c.pH || 7 }; }
   return { Ca: 0, Mg: 0, Na: 0, Cl: 0, SO4: 0, alk: 0, pH: 7 };
 }
-// Targets follow the style family's mid-range until edited (1.14).
-function syncTargets(b) {
-  const w = b.water; if (w.tsrc !== 'style') return;
-  const f = Styles.byId(b.family || Styles.guess(b.style)); if (!f) return;
-  w.target = Styles.targets(f); w.mashPH = +Styles.mid(f.r.pH).toFixed(2);
+// Targets follow the style family's published row until edited. A batch already brewed keeps its targets.
+function syncTargets(b, force) {
+  const w = b.water; if (w.tsrc !== 'style' || !(force || isPlan(b))) return;
+  const f = Styles.byId(b.family || Styles.guess(b.style));
+  w.target = f ? Styles.targets(f) : { ...NO_TARGET }; w.mashPH = f ? +Styles.mid(f.pH).toFixed(2) : '';
 }
 function calc(b) {
   syncTargets(b);
@@ -292,16 +324,17 @@ function calc(b) {
   const ionsT = C.profile(src, salts, v.total), ionsM = C.profile(src, mashS, v.mash);
   const m = { grains: b.grains, V: v.mash, Ca: ionsM.Ca, Mg: ionsM.Mg, alk: src.alk, srcPH: src.pH, sodaMmol: salts.soda * 1000 / 84.007, limeMmol: salts.lime * 1000 / 74.093 };
   const acid = C.acidById(w.acid);
-  const tgt = +w.mashPH || 5.4;
-  const out = { kg, v, grav, src, salts, mashS, spS, ionsT, ionsM, m, acid, tgt, ok: kg > 0 && v.mash > 0 };
-  out.ibu = C.ibu(b.hops || [], v.postCold, kg > 0 ? (grav.pre + grav.og) / 2 : 1.050, +b.boilMin || 0);
-  const mash = b.mash || { tempC: 66.7, grainC: 20 };
-  out.strikeC = C.strikeTemp(+mash.tempC, +mash.grainC, +eq.thicknessLpkg, +eq.strikeAdjC || 0);
+  const tgt = +w.mashPH || NaN; // no target until a style or an entry sets it
+  const out = { kg, v, grav, src, salts, mashS, spS, ionsT, ionsM, m, acid, tgt, ok: kg > 0 && v.mash > 0, pHg: NaN, pH0: NaN, pHp: NaN, recMl: NaN, planMl: 0, dose: null };
+  out.noPH = b.grains.filter(g => +g.kg > 0 && !C.maltKnown(g)).map(g => g.name);
+  out.phOk = out.ok && !out.noPH.length;
+  out.ibu = C.ibu(b.hops || [], v.postCold, kg > 0 ? (grav.pre + grav.og) / 2 : NaN, +b.boilMin || 0);
+  const mash = b.mash || {}, deg = x => x === '' || x == null ? NaN : +x;
+  out.strikeC = C.strikeTemp(deg(mash.tempC), deg(mash.grainC), +eq.thicknessLpkg, +eq.strikeAdjC || 0);
   out.familyId = b.family || Styles.guess(b.style); out.family = Styles.byId(out.familyId);
-  if (out.ok) {
-    out.dose = C.doseFor(m, tgt, acid.kind);
-    out.recMl = out.dose.acidMmol / acid.mmolPerUnit;
-    out.planMl = w.acidPlan == null || w.acidPlan === '' ? Math.round(out.recMl * 10) / 10 : +w.acidPlan;
+  if (out.phOk) {
+    if (tgt > 0) { out.dose = C.doseFor(m, tgt, acid.kind); out.recMl = out.dose.acidMmol / acid.mmolPerUnit; }
+    out.planMl = w.acidPlan != null && w.acidPlan !== '' ? +w.acidPlan : out.dose ? Math.round(out.recMl * 10) / 10 : 0;
     out.planMmol = out.planMl * acid.mmolPerUnit;
     out.pH0 = C.predictPH(m, 0, acid.kind);
     out.pHg = C.predictPH({ ...m, Ca: src.Ca, Mg: src.Mg, sodaMmol: 0, limeMmol: 0 }, 0, acid.kind); // grist in source water only
@@ -313,6 +346,7 @@ function calc(b) {
     out.RA = C.residualAlk(out.alkMeq, ionsT.Ca, ionsT.Mg);
   }
   out.warn = [];
+  if (out.noPH.length) out.warn.push(`No mash pH prediction: pHᵢ⁰ and bᵢ are missing for ${out.noPH.join(', ')} (Malt library).`);
   if (v.mashFill > (+eq.mashTunL || Infinity)) out.warn.push(`The mash needs about ${fmtU('vol', v.mashFill)} of space, more than the ${fmtU('vol', +eq.mashTunL)} mash tun.`);
   if (v.preHot > (+eq.kettleL || Infinity) * 0.85) out.warn.push(`Pre-boil volume ${fmtU('vol', v.preHot)} is above 85% of the ${fmtU('vol', +eq.kettleL)} kettle. Boil-over risk.`);
   return out;
@@ -322,7 +356,7 @@ function waterDone(b, c) {
   const w = b.water, dn = w.done || {};
   const src = c.src, srcOk = w.source !== 'custom' || ['Ca', 'Mg', 'Na', 'Cl', 'SO4', 'alk'].some(k => +src[k] > 0);
   const salts = !!dn.salts || (w.mode === 'manual' && C.SALTS.some(s => +w.manual[s.id] > 0));
-  const o = { source: srcOk, target: w.tsrc === 'edited' || !!c.family, grist: !!c.ok, salts, acid: !!c.ok && !!c.dose };
+  const o = { source: srcOk, target: w.tsrc === 'edited' || !!c.family, grist: c.phOk, salts, acid: c.phOk && !!c.dose };
   o.all = o.source && o.target && o.grist && o.salts && o.acid;
   return o;
 }
@@ -338,6 +372,10 @@ function glass(srm, cls = 'glass') {
   <path d="M11 20c3-12 15-10 20-14s15-6 22-2 12 0 19 2 15 6 16 14c-1 5-4 7-8 7H18c-5 0-8-3-7-7z" fill="#fbf3e6"/>
   <path d="M14 22h72l-7 96a6 6 0 0 1-6 6H27a6 6 0 0 1-6-6z" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="2"/></svg>`;
 }
+
+// Number with a dash when unknown; temperature range in the display unit
+const rd = (x, d = 1) => r(x, d) || '–';
+const tRange = ([a, b]) => `${r(toD('temp', a), 0)}–${r(toD('temp', b), 0)} ${unitOf('temp')}`;
 
 // ---------- Field helpers ----------
 const getP = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
@@ -400,17 +438,8 @@ document.addEventListener('click', e => {
 });
 const ACT = {
   newBatch() { const b = newBatch(); S.batches[b.id] = b; selectBatch(b.id); save('batches/' + b.id); go('recipe'); },
-  example() {
-    const b = newBatch('Altbier (example)'); b.style = 'Altbier';
-    const pick = (id, kg) => ({ ...structuredClone(S.malts.find(m => m.id === id) || DEF_MALTS.find(m => m.id === id)), maltId: id, gid: uid(), kg });
-    b.grains = [pick('pilsner-malt', 6 / LB), pick('munich-dark-type-ii-', 3.5 / LB), pick('caramunich-ii', 0.5 / LB), pick('carafa-special-ii-dehusked-', 0.125 / LB)];
-    b.hops = [{ gid: uid(), name: 'Magnum', alpha: 12, g: 28, use: 'Boil', min: 60 }, { gid: uid(), name: 'Spalt', alpha: 4.5, g: 28, use: 'Boil', min: 15 }];
-    b.yeast = { ...newYeast(), name: 'Wyeast 1007 German Ale', lab: 'Wyeast', form: 'liquid', kind: 'ale', strainId: 'wy1007', starter: { use: true, steps: [{ L: 1.5, sg: 1.037, air: 'stir' }], pitchTime: '18:00', crash: true } };
-    b.extras = [{ gid: uid(), name: 'Whirlfloc', qty: 1, unit: 'tablet' }];
-    S.batches[b.id] = b; selectBatch(b.id); save('batches/' + b.id); go('recipe');
-  },
   open(t) { selectBatch(t.dataset.id); go(defaultView(cur())); },
-  dupBatch(t, b) { const n = structuredClone(b); n.id = uid(); n.name = b.name + ' (copy)'; n.log = []; n.tasting = ''; n.status = 'Planning'; n.date = localDate(); n.created = new Date().toISOString(); S.batches[n.id] = n; selectBatch(n.id); save('batches/' + n.id); render(); toast('Batch copied with an empty notebook'); },
+  dupBatch(t, b) { const n = structuredClone(b); n.id = uid(); n.name = b.name + ' (copy)'; n.log = []; n.tasting = ''; n.status = 'Planning'; upgradeBatch(n); n.date = localDate(); n.created = new Date().toISOString(); S.batches[n.id] = n; selectBatch(n.id); save('batches/' + n.id); render(); toast('Batch copied with an empty notebook'); },
   delBatch(t, b) {
     if (!confirm(`Delete “${b.name}”? Undo stays available for 10 seconds.`)) return;
     const key = 'batch:' + b.id, path = 'batches/' + b.id;
@@ -427,7 +456,7 @@ const ACT = {
   useStyle(t, b) {
     const c = calc(b); if (!c.family) return;
     const old = structuredClone(b.water.target), oldPH = b.water.mashPH, oldS = b.water.tsrc;
-    b.water.tsrc = 'style'; syncTargets(b);
+    b.water.tsrc = 'style'; syncTargets(b, true);
     save('batches/' + b.id); render();
     toast(`Targets reset to ${c.family.name}`, () => { b.water.target = old; b.water.mashPH = oldPH; b.water.tsrc = oldS; save('batches/' + b.id); render(); });
   },
@@ -454,9 +483,8 @@ const ACT = {
     b.log.push({ id: uid(), t: localDT(), stage: t.dataset.stage || 'mash15', qty: 'acid', value: ml, sampleC: '', note: C.acidById(b.water.acid).name });
     save('batches/' + b.id); toast('Acid addition saved to the notebook'); render();
   },
-  addMalt() { S.malts.push({ id: uid(), name: 'New malt', kind: 'base', L: 3, ppg: 36, ...C.estimateMalt('base', 3), acidPct: 0, src: 'est' }); save('app/malts'); render(); const ins = document.querySelectorAll('[data-k^="malts."][data-k$=".name"]'); ins[ins.length - 1]?.select(); },
+  addMalt() { S.malts.push({ id: uid(), name: 'New malt', kind: 'base', L: '', ppg: '', pHDI: '', b: '', acidPct: 0, src: '', subs: '' }); save('app/malts'); render(); const ins = document.querySelectorAll('[data-k^="malts."][data-k$=".name"]'); ins[ins.length - 1]?.select(); },
   delMalt(t) { const i = +t.dataset.i; const m = S.malts.splice(i, 1)[0]; save('app/malts'); render(); toast(`Removed ${m.name}`, () => { S.malts.splice(i, 0, m); save('app/malts'); render(); }); },
-  estMalt(t) { const m = S.malts[+t.dataset.i]; Object.assign(m, C.estimateMalt(m.kind, m.L), { src: 'est' }); save('app/malts'); render(); },
   bdGo(t, b) { b.brewday.step = +t.dataset.i; save('batches/' + b.id); render(); scrollTo(0, 0); },
   bdFinish(t, b) { b.status = 'Fermenting'; save('batches/' + b.id); go('ferment'); toast('Brew day complete'); },
   bdAcid(t, b) { const ml = +t.dataset.ml; upsertLog(b, bdId('strike', 'acid'), 'strike', 'acid', ml, C.acidById(b.water.acid).name); save('batches/' + b.id); render(); toast(`${r(ml, 1)} mL logged`); },
@@ -488,11 +516,13 @@ const ACT = {
   suggestStarter(t, b) {
     const k = yeastCalc(b);
     if (!k.need) { toast('Original gravity needed (recipe or entered).'); return; }
-    const steps = Y.planStarter(k.src, k.need, S.eq.stirPlate === false ? 'shake' : 'stir', +S.eq.flaskL || 2);
+    if (!isFinite(k.src)) { toast('Cell count needed first: see the card above.'); return; }
+    if (k.src < k.need && !(+S.eq.flaskL >= 0.5)) { toast('Starter flask volume needed on the Equipment page.'); return; }
+    const steps = Y.planStarter(k.src, k.need, S.eq.stirPlate === false ? 'none' : 'stir', +S.eq.flaskL);
     b.yeast.starter.steps = steps; b.yeast.starter.use = steps.length > 0; save('batches/' + b.id); render();
     toast(steps.length ? `Starter: ${steps.map(s => s.L + ' L').join(' + ')}` : 'No starter needed for this pitch.');
   },
-  addStep(t, b) { const st = b.yeast.starter.steps; st.push({ L: st.length ? st[st.length - 1].L : 1, sg: 1.037, air: S.eq.stirPlate === false ? 'shake' : 'stir' }); b.yeast.starter.use = true; save('batches/' + b.id); render(); },
+  addStep(t, b) { const st = b.yeast.starter.steps; st.push({ L: st.length ? st[st.length - 1].L : 1.5, sg: 1.037, air: S.eq.stirPlate === false ? 'none' : 'stir' }); b.yeast.starter.use = true; save('batches/' + b.id); render(); },
   delStep(t, b) { const i = +t.dataset.i; removeRow(b, bb => bb.yeast.starter.steps, i, x => `starter step ${i + 1}${amt('vol', x.L)}`); },
   addHop(t, b) { b.hops.push({ gid: uid(), name: '', alpha: '', g: '', use: 'Boil', min: 60 }); save('batches/' + b.id); render(); const ins = document.querySelectorAll('[data-k^="b.hops."][data-k$=".name"]'); ins[ins.length - 1]?.focus(); },
   delHop(t, b) { removeRow(b, bb => bb.hops, +t.dataset.i, h => `${h.name || 'hop'}${+h.g > 0 ? ` (${r(+h.g, 0)} g${h.use ? ', ' + h.use + (h.use === 'Boil' && h.min !== '' ? ' ' + h.min + ' min' : '') : ''})` : ''}`); },
@@ -548,11 +578,12 @@ document.addEventListener('change', e => {
   }
   if (el.dataset?.act === 'strainPick') {
     const b = cur(), x = Y.STRAINS.find(q => q.id === el.value); b.yeast.strainId = el.value;
-    if (x) { Object.assign(b.yeast, { name: x.name, lab: x.lab, form: x.form, kind: x.kind }); if (x.dose) Object.assign(b.yeast.dry, { doseMin: x.dose[0], doseMax: x.dose[1] }); }
+    if (x) { Object.assign(b.yeast, { name: x.name, lab: x.lab, form: x.form, kind: x.kind }); Object.assign(b.yeast, { packCellsB: '', viabPct: '', tMinC: '', tMaxC: '' }); Object.assign(b.yeast.dry, { cellsPerG: '', doseMin: '', doseMax: '', rehydC: '' }); }
     save('batches/' + b.id); render();
   }
   if (el.dataset?.act === 'salt') { const b = cur(); const s = new Set(b.water.enabled); el.checked ? s.add(el.value) : s.delete(el.value); b.water.enabled = [...s]; save('batches/' + b.id); refresh(); }
-  if (el.dataset?.act === 'kind') { const m = S.malts[+el.dataset.i]; m.kind = el.value; if (m.src === 'est') Object.assign(m, C.estimateMalt(m.kind, m.L)); if (m.kind === 'acid' && !m.acidPct) m.acidPct = 3; save('app/malts'); render(); }
+  if (el.dataset?.act === 'maltSrc') { const m = S.malts[+el.dataset.i], q = C.groupById(el.value); if (q) Object.assign(m, { pHDI: q.pHDI, b: q.b, src: q.id }); else Object.assign(m, { src: +m.pHDI > 0 ? 'measured' : '' }); save('app/malts'); render(); }
+  if (el.dataset?.act === 'kind') { const m = S.malts[+el.dataset.i]; m.kind = el.value; if (m.kind === 'acid' && !m.acidPct) m.acidPct = 3; save('app/malts'); render(); }
 });
 
 const unitsBtn = () => `<div class="row" role="group" aria-label="Units"><button data-act="units" data-u="us" class="${us() ? 'sel' : ''}" aria-pressed="${us()}">US units</button><button data-act="units" data-u="si" class="${us() ? '' : 'sel'}" aria-pressed="${!us()}">Metric</button></div>`;
@@ -564,11 +595,11 @@ V.batches = {
     if (!list.length) return `<div class="head"><h1>Batches</h1></div>
       <div class="empty">${glass(9)}<h2>No batches on this device</h2>${Drive.clientId() && !Store.getLocal('linked', false)
         ? `<p class="soft">Batches saved to Google Drive earlier come back with one click. Otherwise start a new batch.</p>
-      <div class="row"><button class="pri" data-act="connect">Restore from Google Drive</button><button data-act="newBatch">New batch</button><button data-act="example">Load example Altbier</button></div></div>`
+      <div class="row"><button class="pri" data-act="connect">Restore from Google Drive</button><button data-act="newBatch">New batch</button></div></div>`
         : `<p class="soft">A batch holds the grain bill, the water plan and all brew-day measurements.</p>
-      <div class="row"><button class="pri" data-act="newBatch">New batch</button><button data-act="example">Load example Altbier</button></div></div>`}`;
+      <div class="row"><button class="pri" data-act="newBatch">New batch</button></div></div>`}`;
     return `<div class="head"><h1>Batches</h1><button class="pri" data-act="newBatch">New batch</button></div>
-    <div class="bcards">${list.map(b => { const c = calc(b), mp = latest(b, 'mash15', 'pH'); return `<button class="bcard ${b.id === S.cur ? 'on' : ''}" data-act="open" data-id="${esc(b.id)}">${glass(c.grav.srm)}<span><b>${esc(b.name)}</b><span class="soft">${esc(b.style || 'No style set')} · ${esc(b.date)}</span><br><span class="tag">${esc(b.status)}</span> <span class="soft num">${c.ok ? `OG ${r(c.grav.og, 3)} · pHₘ ${r(c.pHp, 2)}${mp ? ` → ${r(mp.value, 2)}` : ''}` : 'No grain bill yet'}</span></span></button>`; }).join('')}</div>`;
+    <div class="bcards">${list.map(b => { const c = calc(b), mp = latest(b, 'mash15', 'pH'); return `<button class="bcard ${b.id === S.cur ? 'on' : ''}" data-act="open" data-id="${esc(b.id)}">${glass(c.grav.srm)}<span><b>${esc(b.name)}</b><span class="soft">${esc(b.style || 'No style set')} · ${esc(b.date)}</span><br><span class="tag">${esc(b.status)}</span> <span class="soft num">${c.ok ? `OG ${r(c.grav.og, 3)} · pHₘ ${rd(c.pHp, 2)}${mp ? ` → ${r(mp.value, 2)}` : ''}` : 'No grain bill yet'}</span></span></button>`; }).join('')}</div>`;
   }
 };
 
@@ -592,16 +623,16 @@ V.recipe = {
         ${b.grains.length ? `<div class="scroll"><table><thead><tr><th>Malt</th><th class="n">Amount</th><th class="n">%</th><th class="n">Color</th><th></th></tr></thead><tbody>
         ${b.grains.map((g, i) => `<tr><td><select data-act="grainPick" data-i="${i}" aria-label="Malt">${S.malts.some(m => m.id === g.maltId) ? '' : `<option>${esc(g.name)}</option>`}${S.malts.map(m => `<option value="${esc(m.id)}" ${m.id === g.maltId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></td>
           <td class="n"><span class="unit">${inp(`b.grains.${i}.kg`, 'mass', { aria: 'Amount' })}<span>${unitOf('mass')}</span></span></td>
-          <td class="n" id="pct${i}"></td><td class="n nw">${r(g.L, 0)} °L</td>
+          <td class="n" id="pct${i}"></td><td class="n nw">${rd(g.L === '' ? NaN : g.L, 0)} °L</td>
           <td><button class="x" data-act="delGrain" data-i="${i}" aria-label="Remove ${esc(g.name)}">×</button></td></tr>`).join('')}
         </tbody></table></div><p class="soft" style="margin-top:8px">Malt values are copied into the batch when a malt is selected; later library edits do not change existing records. Values are edited in the Malt library.</p>`
         : `<p class="soft">No malts. Volumes, gravity and the water plan appear once a malt is added.</p>`}
       </section>
       <section class="card"><h2>Brew-day numbers</h2>
         <div class="fields" style="margin-bottom:14px">${fld('Into fermenter', 'b.batchL', 'vol')}${fld('Boil time', 'b.boilMin', 'num', { u: 'min' })}
-          ${fld('Mash temperature', 'b.mash.tempC', 'temp', { d: 0 })}${fld('Mash time', 'b.mash.min', 'num', { u: 'min', d: 0 })}${fld('Grain temperature', 'b.mash.grainC', 'temp', { d: 0 })}${fld('Sparge water', 'b.mash.spargeC', 'temp', { d: 0 })}</div>
+          ${fld('Mash temperature', 'b.mash.tempC', 'temp', { d: 0 })}${fld('Mash time', 'b.mash.min', 'num', { u: 'min', d: 0 })}${fld('Sparge water', 'b.mash.spargeC', 'temp', { d: 0 })}</div>
         <div class="kpis" id="rkpi"></div><div id="rwarn"></div>
-        <p class="soft" style="margin-top:10px">From the equipment profile: efficiency, boil-off, losses and grain absorption (Equipment page).</p>
+        <p class="soft" style="margin-top:10px">From the equipment profile: efficiency, boil-off, losses and grain absorption (Equipment page). Strike water needs the grain temperature, measured on Brew day.</p>
       </section>
     </div>
     <section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Hops</h2><button data-act="addHop">Add hop</button></div>
@@ -624,6 +655,7 @@ V.recipe = {
         <label>Laboratory${inp('b.yeast.lab', 'text')}</label>
         <label>Form${sel('b.yeast.form', YFORMS, b.yeast.form)}</label>
         <label>Type${sel('b.yeast.kind', [['ale', 'Ale'], ['lager', 'Lager']], b.yeast.kind)}</label>
+        ${b.yeast.strainId ? '' : fld('Fermentation range, low', 'b.yeast.tMinC', 'temp', { d: 0, ph: 'data sheet' }) + fld('Fermentation range, high', 'b.yeast.tMaxC', 'temp', { d: 0, ph: 'data sheet' })}
       </div><p class="soft" style="margin-top:8px" id="ysum"></p><p style="margin:8px 0 0"><a href="#yeast">Pitch rate and starter on Yeast</a></p>
       </section>
       <section class="card"><div class="row" style="justify-content:space-between"><h2>Other ingredients</h2><button data-act="addExtra">Add item</button></div>
@@ -639,12 +671,12 @@ V.recipe = {
     b.grains.forEach((g, i) => { const el = $('#pct' + i); if (el) el.textContent = c.kg ? r(100 * (+g.kg || 0) / c.kg, 0) + '%' : ''; });
     const k = (lab, v) => `<div class="kpi"><b class="num">${v}</b><span>${lab}</span></div>`;
     $('#gkpi').innerHTML = k('Original gravity', c.kg ? r(c.grav.og, 3) : '–') + k('Color', c.kg ? r(c.grav.srm, 0) + ' SRM' : '–') + k('Grain', fmtU('mass', c.kg));
-    const hk = $('#hkpi'); if (hk) hk.innerHTML = k('Bitterness (Tinseth)', r(c.ibu.tinseth, 0) + ' IBU') + k('BU:GU', c.kg ? r(c.ibu.tinseth / ((c.grav.og - 1) * 1000), 2) : '–');
+    const hk = $('#hkpi'); if (hk) hk.innerHTML = k('Bitterness (Tinseth)', c.kg ? r(c.ibu.tinseth, 0) + ' IBU' : '–') + k('BU:GU', c.kg ? r(c.ibu.tinseth / ((c.grav.og - 1) * 1000), 2) : '–');
     $('#rkpi').innerHTML = k('Pre-boil gravity', c.kg ? r(c.grav.pre, 3) : '–')
       + k('Total water', fmtU('vol', c.v.total)) + k('Mash water', fmtU('vol', c.v.mash)) + k('Sparge water', fmtU('vol', c.v.sparge)) + k('Pre-boil (hot)', fmtU('vol', c.v.preHot))
       + k('Strike water', c.kg ? fmtU('temp', c.strikeC, 0) : '–');
-    b.hops.forEach((h, i) => { const el = $('#ibu' + i); if (el) el.textContent = c.ibu.rows[i]?.tinseth ? r(c.ibu.rows[i].tinseth, 1) : '–'; });
-    const ib = $('#ibuNote'); if (ib && b.hops.length) ib.textContent = `Tinseth ${r(c.ibu.tinseth, 0)} IBU (Rager ${r(c.ibu.rager, 0)} IBU, the formula used by BCS). Whirlpool and dry hops count as 0. BU:GU ${c.kg ? r(c.ibu.tinseth / ((c.grav.og - 1) * 1000), 2) : '–'}.`;
+    b.hops.forEach((h, i) => { const el = $('#ibu' + i); if (el) el.textContent = c.ibu.rows[i]?.calc ? rd(c.ibu.rows[i].tinseth, 1) : 'not calculated'; });
+    const ib = $('#ibuNote'); if (ib && b.hops.length) ib.textContent = !c.kg ? 'IBU needs a grain bill: hop utilization depends on the gravity.' : `Tinseth ${r(c.ibu.tinseth, 0)} IBU (Rager ${r(c.ibu.rager, 0)} IBU, the formula used by BCS).${c.ibu.rows.some(x => !x.calc) ? ' Whirlpool and dry hops are not calculated and not in the total.' : ''} BU:GU ${r(c.ibu.tinseth / ((c.grav.og - 1) * 1000), 2)}.`;
     $('#rwarn').innerHTML = c.warn.map(w => `<div class="warn">${esc(w)}</div>`).join('');
     const rs = $('#rstatus');
     if (rs) {
@@ -668,7 +700,7 @@ V.water = {
     ${step(1, 'Source water', `<p class="soft">Water the profile is built on. Default from Equipment; change when brewing with a different water.</p><div class="fields"><label>Source${sel('b.water.source', [['ro', 'RO water'], ['di', '18 MΩ·cm DI'], ['custom', 'Tap or custom (Equipment page)']], w.source)}</label></div><p class="soft" id="srcOut" style="margin-top:8px"></p>`)}
     ${step(2, 'Targets from the style', `<div id="styleOut"></div>
       <details style="margin-top:12px"><summary>Adjust targets (optional)</summary>
-        <p class="soft" style="margin-top:10px">Raise SO₄²⁻ for a drier, firmer bitterness; raise Cl⁻ for a fuller, rounder malt character; keep both inside the ranges above. Mash pH: style mid-range by default; lower for a crisper finish, higher for a rounder one. Edited targets are kept for this batch.</p>
+        <p class="soft" style="margin-top:10px">More SO₄²⁻: drier, hoppier. More Cl⁻: fuller, maltier. Mash pH: by default the middle of the range for the beer color. Edited targets are kept for this batch.</p>
         <div class="fields" style="margin-top:10px"><label>Target mash pH${inp('b.water.mashPH', 'num', { step: '0.01', d: 2 })}</label></div>
         <div class="fields" style="margin-top:12px">${C.IONS.map(k => fld(IONLAB[k], 'b.water.target.' + k, 'num', { u: 'mg/L', d: 0 })).join('')}</div>
         <div class="row" style="margin-top:12px"><button class="ghost" data-act="useStyle">Reset to style</button></div>
@@ -708,11 +740,12 @@ V.water = {
     V.water.style(b, c, d);
     // 3. Grist
     const gr = $('#gristOut');
-    if (!c.ok) gr.innerHTML = `<p class="soft">Mash pH prediction requires a grain bill (Recipe).</p>`;
+    const noPH = c.noPH.length ? `pHᵢ⁰ and bᵢ are missing for ${esc(c.noPH.join(', '))}. Enter them or choose a malt group in the <a href="#malts">Malt library</a>, then select the malt again on Recipe.` : '';
+    if (!c.phOk) gr.innerHTML = `<p class="soft">${c.ok ? noPH : 'Mash pH prediction requires a grain bill (Recipe).'}</p>`;
     else {
       const p0 = c.pHg, gap = p0 - c.tgt;
-      gr.innerHTML = `<div class="kpis"><div class="kpi"><b class="num">${r(p0, 2)}</b><span>Grist in ${w.source === 'custom' ? 'source' : w.source === 'di' ? 'DI' : 'RO'} water, no salts or acid</span></div><div class="kpi"><b class="num">${r(c.tgt, 2)}</b><span>Target mash pH</span></div></div>
-        <p style="margin-top:10px">${Math.abs(gap) < 0.03 ? 'Grist alone lands on the target.' : gap > 0 ? `Grist alone is ${r(gap, 2)} above the target: calcium from the salts and then acid bring it down.` : `Grist alone is ${r(-gap, 2)} below the target: dark or acidic malts; step 5 shows the alkali needed.`}</p>
+      gr.innerHTML = `<div class="kpis"><div class="kpi"><b class="num">${r(p0, 2)}</b><span>Grist in ${w.source === 'custom' ? 'source' : w.source === 'di' ? 'DI' : 'RO'} water, no salts or acid</span></div><div class="kpi"><b class="num">${rd(c.tgt, 2)}</b><span>Target mash pH</span></div></div>
+        <p style="margin-top:10px">${!isFinite(gap) ? 'No target yet: set the style on Recipe or enter a target pH in step 2.' : Math.abs(gap) < 0.03 ? 'Grist alone lands on the target.' : gap > 0 ? `Grist alone is ${r(gap, 2)} above the target: calcium from the salts and then acid bring it down.` : `Grist alone is ${r(-gap, 2)} below the target: dark or acidic malts; step 5 shows the alkali needed.`}</p>
         <p class="soft">${b.grains.length} malts, ${fmtU('mass', c.kg)}; mash water ${fmtU('vol', c.v.mash)}.</p>`;
     }
     // 4. Salts
@@ -720,7 +753,7 @@ V.water = {
     $('#saltCta').innerHTML = d.salts ? '' : `<p>${w.mode === 'auto' ? 'Gypsum, calcium chloride and Epsom salt (and table salt if allowed) fitted to the step 2 targets by least squares.' : 'Manual grams are entered under Salt options.'}</p>${w.mode === 'auto' ? `<button class="pri" data-act="solveSalts"${d.target ? '' : ' disabled'}>Solve salts</button>${d.target ? '' : ' <span class="soft">Set the target profile first (step 2).</span>'}` : ''}`;
     if (!d.salts) $('#saltOut').innerHTML = '';
     else {
-      const res = C.IONS.map(k => { const v = c.ionsT[k] || 0, tg = +t[k] || 0, dv = Math.round(v) - Math.round(tg); return `<tr><td>${IONLAB[k]}</td><td class="n">${r(tg, 0)}</td><td class="n">${r(v, 0)}</td><td class="n ${Math.abs(dv) <= Math.max(5, tg * 0.1) ? 'good' : 'bad'}">${dv > 0 ? '+' : ''}${dv}</td></tr>`; }).join('');
+      const res = C.IONS.map(k => { const v = c.ionsT[k] || 0, tg = +t[k] || 0, dv = Math.round(v) - Math.round(tg); return `<tr><td>${IONLAB[k]}</td><td class="n">${r(tg, 0)}</td><td class="n">${r(v, 0)}</td><td class="n ${Math.abs(dv) <= Styles.tol(tg) ? 'good' : 'bad'}">${dv > 0 ? '+' : ''}${dv}</td></tr>`; }).join('');
       const ratT = +t.Cl > 0 ? +t.SO4 / +t.Cl : NaN, ratR = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
       $('#saltOut').innerHTML = `<div class="scroll"><table class="pm">${rows.length ? `<thead><tr><th>Salt</th><th class="n">Total</th><th class="n">Mash</th><th class="n">Sparge</th></tr></thead><tbody>${rows.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="n"><b>${r(c.salts[s.id], 1)} g</b></td><td class="n">${r(c.mashS[s.id], 1)} g</td><td class="n">${r(c.spS[s.id], 1)} g</td></tr>`).join('')}</tbody>
         <tfoot><tr><td class="soft">Water</td><td class="n soft">${fmtU('vol', c.v.total)}</td><td class="n soft">${fmtU('vol', c.v.mash)}</td><td class="n soft">${fmtU('vol', c.v.sparge)}</td></tr></tfoot>` : `<tbody><tr><td class="soft">No salts needed for these targets.</td></tr></tbody>`}</table></div>
@@ -728,17 +761,17 @@ V.water = {
         <div class="scroll"><table class="pm"><thead><tr><th>Ion</th><th class="n">Target</th><th class="n">Result</th><th class="n">Δ</th></tr></thead><tbody>${res}
         <tr><td>SO₄²⁻ : Cl⁻</td><td class="n">${isFinite(ratT) ? r(ratT, 2) : '–'}</td><td class="n">${isFinite(ratR) ? r(ratR, 2) : '–'}</td><td></td></tr></tbody></table></div>
         <div id="ions" style="margin-top:12px"></div><p class="soft" id="ratio"></p>`;
-      const fam = c.family, band = k => fam ? (fam.r[k] || Styles.CAPS[k]) : null;
-      $('#ions').innerHTML = [...C.IONS, 'HCO3'].map(k => { const v = c.ionsT[k] || 0, tg = +t[k], bd = band(k); const mx = Math.max(v, tg || 0, bd ? bd[1] : 0, 1) * 1.15; const inB = bd && v >= bd[0] - 0.5 && v <= bd[1] + 0.5; return `<div class="ionrow"><b>${IONLAB[k]}</b><div class="track">${bd ? `<div class="band" style="left:${bd[0] / mx * 100}%;width:${(bd[1] - bd[0]) / mx * 100}%" title="Style range ${bd[0]}–${bd[1]} mg/L"></div>` : ''}<div class="fill ${bd ? (inB ? 'in' : 'out') : ''}" style="width:${v / mx * 100}%"></div>${tg ? `<div class="tgt" style="left:${tg / mx * 100}%"></div>` : ''}</div><span class="num">${r(v, 0)} ${tg ? `<span class="soft">/ ${r(tg, 0)}</span>` : ''} mg/L</span></div>`; }).join('');
-      $('#ratio').textContent = `In the mash: Ca²⁺ ${r(c.ionsM.Ca, 0)} mg/L.${fam ? ' Shaded: style range; mark: target.' : ''}`;
+      const band = k => Styles.CAPS[k] || (+t[k] > 0 ? [Math.max(0, +t[k] - Styles.tol(+t[k])), +t[k] + Styles.tol(+t[k])] : null);
+      $('#ions').innerHTML = [...C.IONS, 'HCO3'].map(k => { const v = c.ionsT[k] || 0, tg = +t[k], bd = band(k); const mx = Math.max(v, tg || 0, bd ? bd[1] : 0, 1) * 1.15; const inB = bd && v >= bd[0] - 0.5 && v <= bd[1] + 0.5; return `<div class="ionrow"><b>${IONLAB[k]}</b><div class="track">${bd ? `<div class="band" style="left:${bd[0] / mx * 100}%;width:${(bd[1] - bd[0]) / mx * 100}%" title="${r(bd[0], 0)}–${r(bd[1], 0)} mg/L"></div>` : ''}<div class="fill ${bd ? (inB ? 'in' : 'out') : ''}" style="width:${v / mx * 100}%"></div>${tg ? `<div class="tgt" style="left:${tg / mx * 100}%"></div>` : ''}</div><span class="num">${r(v, 0)} ${tg ? `<span class="soft">/ ${r(tg, 0)}</span>` : ''} mg/L</span></div>`; }).join('');
+      $('#ratio').textContent = `In the mash: Ca²⁺ ${r(c.ionsM.Ca, 0)} mg/L. Mark: target. Shaded: within 5 mg/L or 10 % of the target; for Mg²⁺ and Na⁺, the recommended range.`;
     }
     // 5. Acid
-    g.hidden = !c.ok;
-    if (!c.ok) { g.innerHTML = ''; $('#ph-sum').innerHTML = ''; $('#acidOut').innerHTML = `<p class="soft">Requires a grain bill (step 3).</p>`; }
+    g.hidden = !c.phOk || !c.dose;
+    if (!c.phOk || !c.dose) { g.innerHTML = ''; $('#ph-sum').innerHTML = ''; $('#acidOut').innerHTML = `<p class="soft">${!c.ok ? 'Requires a grain bill (step 3).' : !c.phOk ? noPH : 'Requires a target mash pH (step 2).'}</p>`; }
     else {
       const lo = 5.0, hi = 6.0, pos = x => Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100));
-      const meas = latest(b, 'mash15', 'pH'), fr = c.family?.r.pH;
-      let h = `<div class="bar"></div>` + (fr ? `<div class="phband" style="left:${pos(fr[0])}%;width:${pos(fr[1]) - pos(fr[0])}%" title="Style range"></div>` : '') + [5.0, 5.2, 5.4, 5.6, 5.8, 6.0].map(x => `<span class="tk" style="left:${pos(x)}%">${x.toFixed(1)}</span>`).join('');
+      const meas = latest(b, 'mash15', 'pH'), fr = c.family?.pH;
+      let h = `<div class="bar"></div>` + (fr ? `<div class="phband" style="left:${pos(fr[0])}%;width:${pos(fr[1]) - pos(fr[0])}%" title="Range for this beer color"></div>` : '') + [5.0, 5.2, 5.4, 5.6, 5.8, 6.0].map(x => `<span class="tk" style="left:${pos(x)}%">${x.toFixed(1)}</span>`).join('');
       h += `<span class="mk up" style="left:${pos(c.tgt)}%">Target ${r(c.tgt, 2)}<i style="background:var(--hop)"></i></span>`;
       if (Math.abs(c.pH0 - c.pHp) > 0.005) { const close = Math.abs(c.pH0 - c.tgt) < 0.28; h += `<span class="mk up" style="left:${pos(c.pH0)}%;opacity:.6${close ? ';top:-14px' : ''}">No acid ${r(c.pH0, 2)}<i${close ? ' style="height:46px"' : ''}></i></span>`; }
       g.innerHTML = h;
@@ -746,9 +779,9 @@ V.water = {
       $('#ph-sum').innerHTML = k('With salts, no acid', r(c.pH0, 2)) + k(`With ${r(c.planMl, 1)} mL acid`, r(c.pHp, 2), Math.abs(c.pHp - c.tgt) < 0.05 ? 'good' : 'bad') + k('Measured (latest)', meas ? r(meas.value, 2) : '–') + k('Residual alkalinity', `${r(c.RA * 50.04, 0)} ppm`);
       const ao = $('#acidOut'), spNote = w.source === 'custom' ? 'Sparge: source water with alkalinity needs acid to pH ≤ 6.0 before heating (dose by titration).' : `Sparge: ${w.source === 'di' ? 'DI' : 'RO'} water has no alkalinity, so the sparge needs no acid.`;
       if (c.dose.acidMmol > 0) {
-        const now = Math.round(c.planMl * 0.75 * 10) / 10;
+        const now = Math.round(c.planMl * ACID_FIRST * 10) / 10;
         ao.innerHTML = `<div class="call"><span class="soft">${esc(c.acid.name)} to reach pH ${r(c.tgt, 2)}</span><div class="big num">${r(c.recMl, 1)} mL</div><span class="soft">${r(c.dose.acidMmol, 1)} mmol</span></div>
-          <p style="margin-top:10px">${r(now, 1)} mL in the strike water (75 %), ${r(c.planMl - now, 1)} mL held back for the trim at 10 to 15 min. Undershooting is easier to correct than overshooting.</p>
+          <p style="margin-top:10px">${r(now, 1)} mL in the strike water (${ACID_FIRST * 100} %), ${r(c.planMl - now, 1)} mL held back for the trim after the pH reading at about 10 min.</p>
           <p class="soft">${spNote}</p>
           ${w.acidPlan != null && w.acidPlan !== '' && Math.abs(+w.acidPlan - c.recMl) > 0.05 ? `<p>Planned: ${r(c.planMl, 1)} mL (Acid options). <button class="ghost" data-act="useRec">Use ${r(c.recMl, 1)} mL</button></p>` : ''}`;
       } else {
@@ -762,12 +795,12 @@ V.water = {
     const wo = $('#weighOut');
     if (!d.all) wo.innerHTML = `<p class="soft">The list appears when steps 1 to 5 are done.</p>`;
     else {
-      const now = c.planMl > 0 ? Math.round(c.planMl * 0.75 * 10) / 10 : 0;
+      const now = c.planMl > 0 ? Math.round(c.planMl * ACID_FIRST * 10) / 10 : 0;
       const lines = (S2, extra) => { const l = C.SALTS.filter(s => S2[s.id] > 0).map(s => `<li><b class="num">${r(S2[s.id], 1)} g</b> ${esc(s.name)}</li>`); return [...l, ...extra].join('') || '<li class="soft">Nothing to add</li>'; };
       wo.innerHTML = `<div class="g2"><div><h3>Mash: ${fmtU('vol', c.v.mash)} ${w.source === 'di' ? 'DI' : w.source === 'ro' ? 'RO' : ''} water</h3><ul class="weigh">${lines(c.mashS, now > 0 ? [`<li><b class="num">${r(now, 1)} mL</b> ${esc(c.acid.name)} in the strike water</li>`] : [])}</ul></div>
         <div><h3>Sparge: ${fmtU('vol', c.v.sparge)}</h3><ul class="weigh">${lines(c.spS, [])}</ul></div></div>
         ${c.planMl - now > 0.05 ? `<p>Held back: <b>${r(c.planMl - now, 1)} mL</b> ${esc(c.acid.name)} for the trim.</p>` : ''}
-        <div class="call" style="margin-top:12px"><b>Measure mash pH at about 15 min</b> on a sample cooled to 20–25 °C, then record it in <a href="#brewday">Brew day</a>. The trim dose is calculated from that reading.</div>`;
+        <div class="call" style="margin-top:12px"><b>Measure mash pH at about 10 min</b> on a sample cooled to 20–25 °C, then record it in <a href="#brewday">Brew day</a>. The trim dose is calculated from that reading.</div>`;
     }
     // ✓ and status
     const names = ['Source water', 'Target profile', 'Grist check', 'Salts', 'Acid'];
@@ -777,9 +810,9 @@ V.water = {
     const st = $('#wstatus'); st.classList.toggle('ok', !miss.length && !oor.length);
     const pre = [!c.family && !d.target ? 'style' : null, !c.ok ? 'grain bill' : null].filter(Boolean);
     if (pre.length) st.innerHTML = `<b>First: set ${pre.join(' and ')} on Recipe.</b> <a href="#recipe" style="margin-left:6px">Go to Recipe</a>`;
-    else st.innerHTML = miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : oor.length ? `<b>Water plan complete; ${oor.length} value${oor.length > 1 ? 's' : ''} outside the ${esc(c.family.name)} range:</b> ${oor.join(', ')}. ${b.water.tsrc === 'edited' ? 'Targets edited in step 2.' : 'See steps 2 and 4.'}`
-      : `<b>✓ Water plan complete.</b> ${c.family ? `All values inside the ${esc(c.family.name)} range. ` : ''}Weigh-out list in step 6.`;
-    if (!c.ok) { $('#work').innerHTML = '<p class="soft">Requires a grain bill (step 3): the terms of the proton balance are evaluated at the predicted mash pH once malts are set on Recipe.</p>'; return; }
+    else st.innerHTML = miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : oor.length ? `<b>Water plan complete; ${oor.length} value${oor.length > 1 ? 's' : ''} off target:</b> ${oor.join(', ')}. ${b.water.tsrc === 'edited' ? 'Targets edited in step 2.' : 'See steps 2 and 4.'}`
+      : `<b>✓ Water plan complete.</b> All values on target. Weigh-out list in step 6.`;
+    if (!c.phOk) { $('#work').innerHTML = c.ok ? `<p class="soft">${noPH}</p>` : '<p class="soft">Requires a grain bill (step 3): the terms of the proton balance are evaluated at the predicted mash pH once malts are set on Recipe.</p>'; return; }
     // working
     const T = c.terms;
     $('#work').innerHTML = `<p>Terms at the predicted pH<sub>m</sub> = ${r(c.pHp, 3)}; positive <i>Z</i> = protons taken up.</p>
@@ -791,38 +824,42 @@ V.water = {
       <tr><td><i>Z</i><sub>alk</sub></td><td class="n">${eqNo('zalk')}</td><td class="n">${r(T.Zalk, 1)} mEq</td></tr>
       <tr><td><i>Z</i><sub>a</sub> (<i>n</i><sub>a</sub> = ${r(c.planMmol, 1)} mmol)</td><td class="n">${eqNo('za')}</td><td class="n">${r(-c.planMmol * C.acidFrac(c.acid.kind, c.pHp), 1)} mEq</td></tr>
       <tr><td><i>V</i><sub>m</sub></td><td class="n">${eqNo('vtot')}</td><td class="n">${r(c.v.mash, 2)} L</td></tr>
-      <tr><td><i>β</i> at pH<sub>t</sub></td><td class="n">${eqNo('trim')}</td><td class="n">${r(c.beta, 1)} mEq pH<sup>−1</sup></td></tr>
-      <tr><td><i>f</i><sub>a</sub> at pH<sub>t</sub>, ${esc(c.acid.name)}</td><td class="n">${eqNo('dose')}</td><td class="n">${r(c.fa, 3)}</td></tr>
+      <tr><td><i>β</i> at pH<sub>t</sub></td><td class="n">${eqNo('trim')}</td><td class="n">${rd(c.beta, 1)} mEq pH<sup>−1</sup></td></tr>
+      <tr><td><i>f</i><sub>a</sub> at pH<sub>t</sub>, ${esc(c.acid.name)}</td><td class="n">${eqNo('dose')}</td><td class="n">${rd(c.fa, 3)}</td></tr>
       <tr><td>Acid strength</td><td class="n"></td><td class="n">${r(c.acid.mmolPerUnit, 2)} mmol mL<sup>−1</sup></td></tr>
       </tbody></table></div>
       <h3 style="margin-top:12px">Per malt (eq ${eqNo('zmalt')})</h3><div class="scroll"><table class="pm"><thead><tr><th>Malt</th><th class="n"><i>m</i><sub><i>i</i></sub> [kg]</th><th class="n"><i>b</i><sub><i>i</i></sub> [mEq kg<sup>−1</sup> pH<sup>−1</sup>]</th><th class="n">pH<sub><i>i</i></sub><sup>0</sup></th><th class="n"><i>Z</i><sub><i>i</i></sub> [mEq]</th></tr></thead><tbody>
-      ${b.grains.map(g => `<tr><td>${esc(g.name)}${g.src === 'est' ? ' <span class="soft">(estimate)</span>' : ''}</td><td>${r(g.kg, 3)}</td><td>${r(g.b, 0)}</td><td>${r(g.pHDI, 2)}</td><td>${r((+g.kg || 0) * (+g.b || 0) * ((+g.pHDI || 0) - c.pHp), 1)}</td></tr>`).join('')}</tbody></table></div>`;
+      ${b.grains.map(g => `<tr><td>${esc(g.name)}${g.src === 'est' ? ' <span class="soft">(estimate)</span>' : C.groupById(g.src) ? ` <span class="soft">(group: ${esc(C.groupById(g.src).name)})</span>` : ''}</td><td>${r(g.kg, 3)}</td><td>${r(g.b, 0)}</td><td>${r(g.pHDI, 2)}</td><td>${r((+g.kg || 0) * (+g.b || 0) * ((+g.pHDI || 0) - c.pHp), 1)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 };
 
-// Planned values outside the style family's ranges, for the status line.
-function waterOutOfRange(c) {
-  const f = c.family; if (!f) return [];
-  const ratio = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
-  const chk = [['Ca²⁺', c.ionsT.Ca, f.r.Ca, 0], ['Cl⁻', c.ionsT.Cl, f.r.Cl, 0], ['SO₄²⁻', c.ionsT.SO4, f.r.SO4, 0], ['SO₄²⁻ : Cl⁻', ratio, f.r.ratio, 2], ['mash pH', c.ok ? c.pHp : NaN, f.r.pH, 2], ['Mg²⁺', c.ionsT.Mg, Styles.CAPS.Mg, 0], ['Na⁺', c.ionsT.Na, Styles.CAPS.Na, 0]];
-  return chk.filter(([, v, rg]) => isFinite(v) && (v < rg[0] - 1e-9 || v > rg[1] + 1e-9)).map(([lab, v, rg, d]) => `${lab} ${r(v, d)} (${rg[0]}–${rg[1]})`);
+// Planned values off their target (ions within 5 mg/L or 10 %, an app setting), outside Palmer's mash pH range for the
+// beer color, or above his Mg and Na limits, for the status line.
+function waterOutOfRange(c, b = cur()) {
+  const t = b.water.target, f = c.family, cap = Styles.CAPS, out = [];
+  for (const k of ['Ca', 'Cl', 'SO4']) if (t[k] !== '' && t[k] != null && Math.abs(c.ionsT[k] - t[k]) > Styles.tol(+t[k])) out.push(`${IONLAB[k]} ${r(c.ionsT[k], 0)} (target ${r(+t[k], 0)})`);
+  for (const k of ['Mg', 'Na']) if (c.ionsT[k] > cap[k][1]) out.push(`${IONLAB[k]} ${r(c.ionsT[k], 0)} (limit ${cap[k][1]})`);
+  if (f && c.phOk && (c.pHp < f.pH[0] - 1e-9 || c.pHp > f.pH[1] + 1e-9)) out.push(`mash pH ${r(c.pHp, 2)} (${f.pH[0].toFixed(1)}–${f.pH[1].toFixed(1)})`);
+  return out;
 }
 V.water.style = (b, c, d = {}) => {
   const el = $('#styleOut'); if (!el) return;
-  const f = c.family;
-  const w = b.water, t = w.target, ed = w.tsrc === 'edited';
+  const f = c.family, w = b.water, t = w.target, ed = w.tsrc === 'edited';
   const ttl = $('#ws2 .st'); if (ttl) ttl.textContent = ed ? 'Targets (edited)' : 'Targets from the style';
   if (!f) { el.innerHTML = `<p class="soft">No style family set on Recipe. Targets follow the family once set, or can be entered under Adjust targets.</p>`; return; }
-  const ratio = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
-  const row = (lab, rg, v, why, d = 0, tv = NaN) => { const ok = isFinite(v) ? v >= rg[0] - 1e-9 && v <= rg[1] + 1e-9 : null; return `<tr><td>${lab}</td><td class="n num">${rg[0]}–${rg[1]}</td><td class="n num">${isFinite(tv) ? r(tv, d) : '–'}</td><td class="n num ${ok == null ? '' : ok ? 'good' : 'bad'}">${isFinite(v) ? r(v, d) : '–'}</td><td class="soft txt">${esc(why)}</td></tr>`; };
+  const ratio = (s, cl) => cl > 0 ? s / cl : NaN, has = d.salts;
+  const row = (lab, pub, tv, v, ok, why, dg = 0) => `<tr><td>${lab}</td><td class="n num">${pub}</td><td class="n num">${rd(tv, dg)}</td><td class="n num ${ok == null || !has || !isFinite(v) ? '' : ok ? 'good' : 'bad'}">${has ? rd(v, dg) : '–'}</td><td class="soft txt">${esc(why)}</td></tr>`;
+  const ion = k => { const tv = t[k] === '' || t[k] == null ? NaN : +t[k], v = c.ionsT[k]; return row(`${IONLAB[k]} [mg/L]`, f.t[k], tv, v, isFinite(tv) ? Math.abs(v - tv) <= Styles.tol(tv) : null, Styles.WHY[k]); };
+  const cap = k => row(`${IONLAB[k]} [mg/L]`, f.t[k], t[k] === '' ? NaN : +t[k], c.ionsT[k], c.ionsT[k] <= Styles.CAPS[k][1], Styles.CAPS_WHY[k]);
   const fam = b.family ? 'the style family on Recipe' : `the style name${b.style ? ` “${esc(b.style)}”` : ''} on Recipe`;
-  el.innerHTML = `<p>${ed ? `Targets edited for this batch; <b>${esc(f.name)}</b> ranges shown for comparison.` : `<b>${esc(f.name)}</b> mid-range, from ${fam}. No action needed unless a different balance is wanted.`} Ranges and sources: <a href="#method">Method</a>, section 7.</p>
-    <div class="scroll"><table class="pm style"><thead><tr><th>Quantity</th><th class="n">Range</th><th class="n">Target</th><th class="n">Plan</th><th>Reason</th></tr></thead><tbody>
-    ${row('Ca²⁺ [mg/L]', f.r.Ca, c.ionsT.Ca, f.why.Ca, 0, +t.Ca)}${row('Cl⁻ [mg/L]', f.r.Cl, c.ionsT.Cl, f.why.Cl, 0, +t.Cl)}${row('SO₄²⁻ [mg/L]', f.r.SO4, c.ionsT.SO4, f.why.SO4, 0, +t.SO4)}
-    ${row('SO₄²⁻ : Cl⁻', f.r.ratio, ratio, f.why.ratio, 2, +t.Cl > 0 ? t.SO4 / t.Cl : NaN)}${row('Mash pH', f.r.pH, c.ok ? c.pHp : NaN, f.why.pH, 2, +w.mashPH || 5.4)}
-    ${row('Mg²⁺ [mg/L]', Styles.CAPS.Mg, c.ionsT.Mg, Styles.CAPS_WHY.Mg, 0, +t.Mg)}${row('Na⁺ [mg/L]', Styles.CAPS.Na, c.ionsT.Na, Styles.CAPS_WHY.Na, 0, +t.Na)}
+  el.innerHTML = `<p>${ed ? `Targets edited for this batch; <b>${esc(f.name)}</b> shown for comparison.` : `<b>${esc(f.name)}</b>, from ${fam}. No action needed unless a different balance is wanted.`} Sources: <a href="#method">Method</a>, section 7.</p>
+    <div class="scroll"><table class="pm style"><thead><tr><th>Quantity</th><th class="n">Style</th><th class="n">Target</th><th class="n">Plan</th><th>Effect</th></tr></thead><tbody>
+    ${ion('Ca')}${ion('Cl')}${ion('SO4')}
+    ${row('SO₄²⁻ : Cl⁻', r(ratio(f.t.SO4, f.t.Cl), 2), ratio(+t.SO4, +t.Cl), ratio(c.ionsT.SO4, c.ionsT.Cl), null, Styles.WHY.ratio, 2)}
+    ${row('Mash pH', `${f.pH[0].toFixed(1)}–${f.pH[1].toFixed(1)}`, +w.mashPH || NaN, c.pHp, c.pHp >= f.pH[0] - 1e-9 && c.pHp <= f.pH[1] + 1e-9, `Range for ${f.color} beers; default target: its middle.`, 2)}
+    ${cap('Mg')}${cap('Na')}
     </tbody></table></div>
-    <p class="soft" style="margin-top:8px">Plan: result after steps 4 and 5. Ranges are brewing heuristics, not derivations.</p>`;
+    <p class="soft" style="margin-top:8px">Plan: result after steps 4 and 5.</p>`;
 };
 
 // ----- Notebook -----
@@ -866,8 +903,8 @@ V.notebook = {
     const og = L('knockout', 'sg')?.value, fgm = L('final', 'sg')?.value;
     const acidUsed = b.log.filter(e => e.qty === 'acid').reduce((a, e) => a + (+e.value || 0), 0);
     t.innerHTML = `<thead><tr><th>Quantity</th><th class="n">Predicted</th><th class="n">Measured</th><th class="n">Δ</th></tr></thead><tbody>
-      ${row('Mash pH, 10–15 min', c.ok ? c.pHp : null, L('mash15', 'pH')?.value, 2, fp, 0.05)}
-      ${row('Mash pH, end', c.ok ? c.pHp : null, L('mashend', 'pH')?.value, 2, fp, 0.08)}
+      ${row('Mash pH, about 10 min', c.phOk ? c.pHp : null, L('mash15', 'pH')?.value, 2, fp, 0.05)}
+      ${row('Mash pH, end', c.phOk ? c.pHp : null, L('mashend', 'pH')?.value, 2, fp, 0.08)}
       ${row('Pre-boil volume (hot)', c.v.preHot, L('preboil', 'vol')?.value, dp('vol'), fV, 0.5)}
       ${row('Pre-boil gravity', c.ok ? c.grav.pre : null, L('preboil', 'sg')?.value, 3, fg, 0.003)}
       ${row('Post-boil volume (hot)', c.v.postHot, L('knockout', 'vol')?.value, dp('vol'), fV, 0.5)}
@@ -875,7 +912,7 @@ V.notebook = {
       ${row('Into fermenter', +b.batchL, L('ferm', 'vol')?.value, dp('vol'), fV, 0.5)}
       ${row('Final gravity', null, fgm, 3, fg, 0)}
       ${row('Final beer pH', null, L('final', 'pH')?.value, 2, fp, 0)}
-      <tr><td>Acid used (logged)</td><td>${c.ok && c.dose.acidMmol > 0 ? r(c.recMl, 1) + ' mL' : '–'}</td><td>${acidUsed ? r(acidUsed, 1) + ' mL' : '–'}</td><td></td></tr>
+      <tr><td>Acid used (logged)</td><td>${c.dose?.acidMmol > 0 ? r(c.recMl, 1) + ' mL' : '–'}</td><td>${acidUsed ? r(acidUsed, 1) + ' mL' : '–'}</td><td></td></tr>
       ${og && fgm ? `<tr><td>ABV, apparent attenuation</td><td></td><td>${r((og - fgm) * 131.25, 1)}%, ${r((og - fgm) / (og - 1) * 100, 0)}%</td><td></td></tr>` : ''}
       </tbody>`;
     const co = $('#calOut'); if (!co) return;
@@ -913,40 +950,45 @@ function notebookCSV(b) {
 }
 
 // ----- Yeast -----
-const Y = window.Yeast;
 const pitchDate = b => { const t = b.yeast.starter?.pitchTime || '18:00'; return new Date(`${b.date || localDate()}T${t}`); };
 function yeastCalc(b) {
   const y = b.yeast, c = calc(b);
   const ogPlan = c.ok ? c.grav.og : null;
   const og = ogPlan;
   const volL = +b.batchL || 0;
-  const rateId = y.rateId === 'auto' ? Y.suggestRate(y.kind, og || 1.050) : y.rateId;
-  const rate = Y.rateById(rateId);
+  const rateId = y.rateId !== 'auto' ? y.rateId : og ? Y.suggestRate(y.kind, og) : null; // auto needs the gravity
+  const rate = rateId ? Y.rateById(rateId) : { r: NaN };
   const P = og ? Y.plato(og) : null;
   const need = og ? Y.cellsNeeded(rate.r, volL, og) : null;
   const at = pitchDate(b);
-  const out = { og, ogPlan, volL, rate, rateId, P, need, at, src: 0, viab: 1, st: null };
-  out.dry = Y.drySachets(volL || 1, +y.dry.sachetG || 11.5, +y.dry.doseMin || 50, +y.dry.doseMax || 80);
-  if (y.form === 'dry') { out.viab = 1; out.src = out.dry.n * (+y.dry.sachetG || 0) * (+y.dry.cellsPerG || 0); }
-  else if (y.form === 'liquid') { out.viab = Y.viability(y.mfgDate, at); out.src = (+y.packs || 0) * (+y.packCellsB || 100) * out.viab; }
-  else { const sc = Y.slurryCells(y.slurry.mL, y.slurry.concBpmL, (+y.slurry.viabPct || 0) / 100, y.slurry.harvested, at); out.viab = sc.viab; out.src = sc.cells; }
+  const out = { og, ogPlan, volL, rate, rateId, P, need, at, src: NaN, viab: NaN, st: null, dry: null };
+  out.strain = Y.STRAINS.find(x => x.id === y.strainId) || null;
+  out.lab = Y.labFor(y.lab, y.name);
+  // Entered value first, then the producer's; otherwise unknown.
+  const S0 = out.strain || {}, val2 = (x, d) => +x > 0 ? +x : d ?? NaN;
+  out.d = { sachetG: val2(y.dry.sachetG, 11.5), cellsPerG: val2(y.dry.cellsPerG, S0.cellsPerG), doseMin: val2(y.dry.doseMin, S0.dose?.[0]), doseMax: val2(y.dry.doseMax, S0.dose?.[1]), rehyd: y.dry.rehydC ? `${y.dry.rehydC} °C` : S0.rehydC ? tRange(S0.rehydC) : '' };
+  out.packB = val2(y.packCellsB, out.lab?.packB);
+  out.slurryC = val2(y.slurry.concBpmL, Y.SLURRY_B_ML);
+  out.dry = Y.drySachets(volL, out.d.sachetG, out.d.doseMin, out.d.doseMax);
+  if (y.form === 'dry') { out.viab = 1; if (out.dry) out.src = out.dry.n * out.d.sachetG * out.d.cellsPerG; }
+  else if (y.form === 'liquid') { out.viab = +y.viabPct > 0 ? y.viabPct / 100 : 1; out.packDays = y.mfgDate ? Y.daysBetween(y.mfgDate, at) : NaN; out.src = (+y.packs || 0) * out.packB * out.viab; }
+  else { const sc = Y.slurryCells(y.slurry.mL, out.slurryC, (+y.slurry.viabPct || 0) / 100); out.viab = sc.viab; out.src = sc.cells; out.slurryDays = y.slurry.harvested ? Y.daysBetween(y.slurry.harvested, at) : NaN; }
   out.useStarter = y.form !== 'dry' && y.starter.use && y.starter.steps.length > 0;
   if (out.useStarter) out.st = Y.runStarter(out.src, y.starter.steps);
   out.pitched = out.st ? out.st.cells : out.src;
   out.eff = P && volL ? out.pitched / (volL * P) : null; // 10⁶ cells/(mL·°P) = B/(L·°P)
-  out.packsNoStarter = need ? Math.ceil(need / ((+y.packCellsB || 100) * Math.max(out.viab, 0.01))) : null;
-  out.tl = out.useStarter ? Y.timeline(at, y.starter.steps, y.starter.crash ? 24 : 0) : [];
+  out.packsNoStarter = need && out.packB * out.viab > 0 ? Math.ceil(need / (out.packB * out.viab)) : null;
+  out.tl = out.useStarter ? Y.timeline(at, y.starter.steps, y.starter.crash ? Y.SETTLE_H : 0) : [];
   const ko = latest(b, 'knockout', 'sg')?.value, fg = latest(b, 'final', 'sg')?.value;
   out.ogMeas = ko; out.fg = fg; out.aa = Y.apparentAttenuation(+ko || og, +fg);
   const la = y.log.pitchAt && y.log.activeAt ? (new Date(y.log.activeAt) - new Date(y.log.pitchAt)) / 3600000 : NaN;
   out.lagH = isFinite(la) && la >= 0 ? la : null;
-  out.strain = Y.STRAINS.find(x => x.id === y.strainId) || null;
   return out;
 }
 function yeastSummary(b) {
   const y = b.yeast; if (!y.name) return 'No strain selected.';
   const k = yeastCalc(b);
-  if (y.form === 'dry') return `${y.name}: ${k.dry.n} × ${r(y.dry.sachetG, 1)} g sachet${k.dry.n > 1 ? 's' : ''} (${r(k.dry.gPerHL, 0)} g/hL).`;
+  if (y.form === 'dry') return !k.dry ? `${y.name}: dose per hL needed (Yeast page).` : `${y.name}: ${k.dry.n} × ${r(k.d.sachetG, 1)} g sachet${k.dry.n > 1 ? 's' : ''} (${r(k.dry.gPerHL, 0)} g/hL).`;
   const st = k.st ? `, starter ${k.st.steps.map(s => r(s.L, 1) + ' L').join(' + ')}` : '';
   return `${y.name}: ${k.pitched ? r(k.pitched, 0) : '–'} B cells pitched${st}${k.need ? ` (${r(k.need, 0)} B needed)` : ''}.`;
 }
@@ -954,7 +996,7 @@ const dtIn = (k, type, aria) => { const v = val(k, 'text') ?? ''; return `<input
 const fmtDT = d => d && !isNaN(d) ? d.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–';
 V.yeast = {
   html() {
-    const b = cur(), y = b.yeast, f = y.form;
+    const b = cur(), y = b.yeast, f = y.form, k = yeastCalc(b), ph = (x, d = 0) => isFinite(x) && x > 0 ? r(x, d) : 'from data sheet';
     return `<div class="head"><div><h1>Yeast</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · Pitch rate, starter or rehydration. The yeast log is in Fermentation.</p></div></div>
     <div class="wstatus" id="ystatus" role="status"></div>
     <div class="g2">
@@ -970,17 +1012,17 @@ V.yeast = {
     </div>
     ${f === 'dry' ? `<div class="g2" style="margin-top:18px">
       <section class="card"><h2>Dry yeast</h2><div class="fields">
-        ${fld('Sachet mass', 'b.yeast.dry.sachetG', 'num', { d: 1, u: 'g' })}${fld('Dose, minimum', 'b.yeast.dry.doseMin', 'num', { d: 0, u: 'g/hL' })}${fld('Dose, maximum', 'b.yeast.dry.doseMax', 'num', { d: 0, u: 'g/hL' })}${fld('Viable cells', 'b.yeast.dry.cellsPerG', 'num', { d: 0, u: 'B/g' })}
-      </div><div id="dryOut" style="margin-top:12px"></div><p class="soft">Dose range from the manufacturer's data sheet. Dry yeast needs no starter.</p></section>
-      <section class="card"><h2>Rehydration</h2><div class="fields">${fld('Water temperature', 'b.yeast.dry.rehydC', 'text', { u: '°C' })}</div><ol id="rehyd" class="steps"></ol></section>
+        ${fld('Sachet mass', 'b.yeast.dry.sachetG', 'num', { d: 1, u: 'g' })}${fld('Dose, minimum', 'b.yeast.dry.doseMin', 'num', { d: 0, u: 'g/hL', ph: ph(k.d.doseMin) })}${fld('Dose, maximum', 'b.yeast.dry.doseMax', 'num', { d: 0, u: 'g/hL', ph: ph(k.d.doseMax) })}${fld('Viable cells', 'b.yeast.dry.cellsPerG', 'num', { d: 0, u: 'B/g', ph: ph(k.d.cellsPerG) })}
+      </div><div id="dryOut" style="margin-top:12px"></div><p class="soft">Gray values come from the producer’s data sheet for the strain; an entry replaces them. Dry yeast needs no starter.</p></section>
+      <section class="card"><h2>Rehydration</h2><div class="fields">${fld('Water temperature', 'b.yeast.dry.rehydC', 'text', { u: '°C', ph: k.strain?.rehydC ? k.strain.rehydC.join('–') : 'from data sheet' })}</div><ol id="rehyd" class="steps"></ol></section>
     </div>` : ''}
     ${f === 'liquid' ? `<section class="card" style="margin-top:18px"><h2>Liquid yeast</h2><div class="fields">
-        ${fld('Packs', 'b.yeast.packs', 'num', { d: 0, u: '' })}${fld('Cells per pack at manufacture', 'b.yeast.packCellsB', 'num', { d: 0, u: 'B' })}
+        ${fld('Packs', 'b.yeast.packs', 'num', { d: 0, u: '' })}${fld('Cells per pack at manufacture', 'b.yeast.packCellsB', 'num', { d: 0, u: 'B', ph: k.lab ? r(k.lab.packB, 0) : 'from the pack' })}${fld('Viability, if measured', 'b.yeast.viabPct', 'num', { d: 0, u: '%', ph: 'optional' })}
       </div><div id="liqOut" style="margin-top:12px"></div></section>` : ''}
     ${f === 'slurry' ? `<section class="card" style="margin-top:18px"><h2>Repitch from slurry</h2><div class="fields">
         ${fld('Slurry volume', 'b.yeast.slurry.mL', 'num', { d: 0, u: 'mL' })}<label>Harvest date${dtIn('b.yeast.slurry.harvested', 'date')}</label>
-        ${fld('Yeast concentration', 'b.yeast.slurry.concBpmL', 'num', { d: 2, u: 'B/mL' })}${fld('Viability at harvest', 'b.yeast.slurry.viabPct', 'num', { d: 0, u: '%' })}
-      </div><div id="slOut" style="margin-top:12px"></div><p class="soft">Thick, settled slurry is taken as 1 B/mL; reports for dense slurry range from 2 to 4 B/g. A cell count with a hemocytometer replaces the estimate.</p></section>` : ''}
+        ${fld('Yeast concentration', 'b.yeast.slurry.concBpmL', 'num', { d: 2, u: 'B/mL', ph: r(Y.SLURRY_B_ML, 1) })}${fld('Viability, measured', 'b.yeast.slurry.viabPct', 'num', { d: 0, u: '%', ph: 'measure' })}
+      </div><div id="slOut" style="margin-top:12px"></div><p class="soft">1.2 B/mL applies to slurry with 40 to 60 % yeast solids. Viability: count with a hemocytometer and a viability stain.</p></section>` : ''}
     ${f !== 'dry' ? `<section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Starter</h2>
         <div class="row"><label class="row" style="flex-direction:row;gap:8px;color:var(--ink)"><input type="checkbox" data-k="b.yeast.starter.use" ${y.starter.use ? 'checked' : ''} style="width:20px;min-height:20px" data-rerender="1">Use a starter</label>
         <button data-act="suggestStarter">Suggest steps</button><button data-act="addStep">Add step</button></div></div>
@@ -992,7 +1034,7 @@ V.yeast = {
       <div id="stOut" style="margin-top:12px"></div>
       <h3 style="margin-top:16px">Preparation</h3><ol id="prep" class="steps"></ol>
       <h3 style="margin-top:16px">Timeline</h3><div class="fields" style="max-width:520px"><label>Pitch time on brew day${dtIn('b.yeast.starter.pitchTime', 'time')}</label>
-        <label class="row" style="flex-direction:row;gap:8px;color:var(--ink);align-self:end;min-height:44px"><input type="checkbox" data-k="b.yeast.starter.crash" ${y.starter.crash ? 'checked' : ''} style="width:20px;min-height:20px">Cold crash 24 h and decant</label></div>
+        <label class="row" style="flex-direction:row;gap:8px;color:var(--ink);align-self:end;min-height:44px"><input type="checkbox" data-k="b.yeast.starter.crash" ${y.starter.crash ? 'checked' : ''} style="width:20px;min-height:20px">Cold crash (24 h or more) and decant</label></div>
       <ol id="tl" class="steps"></ol>
     </section>` : ''}
     <div class="g2" style="margin-top:18px">
@@ -1000,7 +1042,7 @@ V.yeast = {
     </div>
     <details class="card" style="margin-top:18px;background:var(--panel);border-radius:14px;padding:6px 18px 14px"><summary>Method and equations</summary>
       <p class="soft">Yeast model, eqs ${eqNo('cells')}–${eqNo('aa')}. Nomenclature, assumptions and references: <a href="#method">Method and equations</a>.</p>
-      ${eqs('cells', 'plato', 'viab', 'dme', 'grow', 'gx', 'dry', 'aa')}
+      ${eqs('cells', 'plato', 'viab', 'dme', 'mext', 'grow', 'gx', 'dry', 'aa')}
       <h3>This batch</h3><div id="ywork"></div>
     </details>`;
   },
@@ -1013,53 +1055,55 @@ V.yeast = {
       yw.innerHTML = !k.og ? '<p class="soft">Requires a grain bill on Recipe: cells required follow from the original gravity (eqs ' + eqNo('cells') + ', ' + eqNo('plato') + ').</p>'
         : `<div class="scroll"><table class="pm"><thead><tr><th>Quantity</th><th class="n">Eq</th><th class="n">Value</th></tr></thead><tbody>
         ${row('<i>P</i> (OG ' + r(k.og, 3) + ')', 'plato', r(k.P, 1) + ' °P')}
-        ${row('<i>r</i><sub>p</sub>', '', r(k.rate.r, 2) + ' × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>')}
+        ${row('<i>r</i><sub>p</sub>', '', rd(k.rate.r, 2) + ' × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>')}
         ${row('<i>V</i><sub>f,L</sub>', '', r(k.volL, 1) + ' L')}
         ${row('<i>N</i>', 'cells', r(k.need, 0) + ' × 10<sup>9</sup> cells')}
-        ${y.form === 'dry' ? row('<i>n</i><sub>sachet</sub>', 'dry', String(k.dry.n)) : row('<i>ϕ</i>', 'viab', r(k.viab, 2)) + row('<i>N</i><sub>0</sub>', 'viab', r(k.src, 0) + ' × 10<sup>9</sup> cells')}
-        ${(k.st?.steps || []).map((st, i) => row(`Step ${i + 1}: <i>m</i><sub>DME</sub>, <i>x</i>, Δ<i>N</i>`, 'grow', `${r(st.dme, 0)} g, ${r(st.inoc, 2)}, ${r(st.grow, 0)} × 10<sup>9</sup>`)).join('')}
-        ${row('Cells pitched', '', r(k.pitched, 0) + ' × 10<sup>9</sup> cells')}
+        ${y.form === 'dry' ? row('<i>n</i><sub>sachet</sub>', 'dry', k.dry ? String(k.dry.n) : '–') : row('<i>ϕ</i>', 'viab', rd(k.viab, 2)) + row('<i>N</i><sub>0</sub>', 'viab', rd(k.src, 0) + ' × 10<sup>9</sup> cells')}
+        ${(k.st?.steps || []).map((st, i) => row(`Step ${i + 1}: <i>m</i><sub>DME</sub>, <i>m</i><sub>E</sub>, <i>x</i>, Δ<i>N</i>`, 'grow', `${r(st.dme, 0)} g, ${r(st.ext, 0)} g, ${rd(st.inoc, 2)}, ${rd(st.grow, 0)} × 10<sup>9</sup>`)).join('')}
+        ${row('Cells pitched', '', rd(k.pitched, 0) + ' × 10<sup>9</sup> cells')}
         ${row('Effective pitch rate', 'cells', k.eff ? r(k.eff, 2) + ' × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>' : '–')}
         </tbody></table></div>`;
     }
-    const ok = k.need ? k.pitched >= k.need * 0.95 : null;
-    el.innerHTML = kp('OG from recipe', k.og ? r(k.og, 3) : '–') + kp('Extract', k.P ? r(k.P, 1) + ' °P' : '–') + kp('Rate, 10⁶/(mL·°P)', r(k.rate.r, 2))
-      + kp('Cells needed', k.need ? r(k.need, 0) + ' B' : '–') + kp('Cells pitched', r(k.pitched, 0) + ' B', ok == null ? '' : ok ? 'good' : 'bad') + kp('Effective rate', k.eff ? r(k.eff, 2) : '–');
+    const ok = k.need && isFinite(k.pitched) ? k.pitched >= k.need * 0.95 : null;
+    el.innerHTML = kp('OG from recipe', k.og ? r(k.og, 3) : '–') + kp('Extract', k.P ? r(k.P, 1) + ' °P' : '–') + kp('Rate, 10⁶/(mL·°P)', rd(k.rate.r, 2))
+      + kp('Cells needed', k.need ? r(k.need, 0) + ' B' : '–') + kp('Cells pitched', rd(k.pitched, 0) + ' B', ok == null ? '' : ok ? 'good' : 'bad') + kp('Effective rate', k.eff ? r(k.eff, 2) : '–');
     const ys = $('#ystatus');
     if (ys) {
       const short = k.need && k.pitched < k.need * 0.95;
-      const miss = !y.name ? null : [y.form !== 'slurry' && !y.mfgDate ? 'manufacture date (Pack in hand)' : null, y.form === 'slurry' && !y.slurry.harvested ? 'harvest date (slurry card)' : null,
+      const miss = !y.name ? null : [y.form === 'dry' && !k.dry ? 'dose from the data sheet' : null, y.form === 'liquid' && !(k.packB > 0) ? 'cells per pack' : null, y.form !== 'slurry' && !y.mfgDate ? 'manufacture date (Pack in hand)' : null, y.form === 'slurry' && !y.slurry.harvested ? 'harvest date (slurry card)' : null, y.form === 'slurry' && !(+y.slurry.viabPct > 0) ? 'measured viability (slurry card)' : null,
         short ? (y.form === 'dry' ? 'more sachets (cells short)' : 'starter or more packs (cells short)') : null].filter(Boolean);
       ys.classList.toggle('ok', !!miss && !miss.length);
       ys.innerHTML = !y.name ? `<b>First: set the strain on Recipe.</b> <a href="#recipe" style="margin-left:6px">Go to Recipe</a>`
         : miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : '<b>✓ Yeast plan complete.</b>';
     }
     const si = $('#strainInfo');
-    if (si) si.textContent = k.strain ? `${k.strain.lab}: apparent attenuation ${k.strain.att[0]}–${k.strain.att[1]} %, fermentation ${k.strain.tempC[0]}–${k.strain.tempC[1]} °C${k.strain.dose ? `, dose ${k.strain.dose[0]}–${k.strain.dose[1]} g/hL` : ''} (producer data).` : (k.og ? '' : 'No grain bill yet: OG, cells needed and starter size follow from the recipe.');
+    if (si) si.textContent = k.strain ? `${k.strain.lab}: apparent attenuation ${k.strain.att[0]}–${k.strain.att[1]} %, fermentation ${tRange(k.strain.tempC)}${k.strain.dose ? `, dose ${k.strain.dose[0]}–${k.strain.dose[1]} g/hL` : ''} (producer data).` : (k.og ? '' : 'No grain bill yet: OG, cells needed and starter size follow from the recipe.');
     const dry = $('#dryOut');
-    if (dry) {
+    if (dry && !k.dry) { dry.innerHTML = `<p class="soft">${k.volL ? 'No published dose for this strain in the app: enter the dose from its data sheet, or pick a listed strain on Recipe.' : 'Batch size needed (Recipe).'}</p>`; $('#rehyd').innerHTML = '<li class="soft">Needs the dose first.</li>'; }
+    else if (dry) {
       const d = k.dry;
-      dry.innerHTML = `<div class="call"><span class="soft">Sachets for ${fmtU('vol', k.volL)}</span><div class="big num">${d.n} × ${r(y.dry.sachetG, 1)} g</div><span class="soft">${r(d.gPerHL, 0)} g/hL (range ${r(d.minG, 1)}–${r(d.maxG, 1)} g for this volume), about ${r(k.src, 0)} B cells</span></div>
+      dry.innerHTML = `<div class="call"><span class="soft">Sachets for ${fmtU('vol', k.volL)}</span><div class="big num">${d.n} × ${r(k.d.sachetG, 1)} g</div><span class="soft">${r(d.gPerHL, 0)} g/hL (range ${r(d.minG, 1)}–${rd(d.maxG, 1)} g for this volume)${isFinite(k.src) ? `, at least ${r(k.src, 0)} B cells` : ''}</span></div>
         ${d.overMax ? `<div class="warn">Dose exceeds the manufacturer's maximum.</div>` : ''}
-        ${k.need && k.src < k.need * 0.95 ? `<p class="soft" style="margin-top:8px">The cell-count model asks for ${r(k.need, 0)} B, about ${Math.ceil(k.need / (y.dry.sachetG * y.dry.cellsPerG))} sachets at ${r(y.dry.cellsPerG, 0)} B/g. The manufacturer's g/hL range is the basis for dry yeast; cells per gram vary by product and lot.</p>` : ''}`;
-      const t = y.dry.rehydC || '25–29';
+        ${k.need && k.src < k.need * 0.95 ? `<p class="soft" style="margin-top:8px">The cell-count model asks for ${r(k.need, 0)} B, about ${Math.ceil(k.need / (k.d.sachetG * k.d.cellsPerG))} sachets at ${r(k.d.cellsPerG, 0)} B/g. The manufacturer's g/hL range is the basis for dry yeast; cells per gram vary by product and lot.</p>` : ''}`;
+      const t = k.d.rehyd || 'the temperature on the data sheet';
       $('#rehyd').innerHTML = [
-        `Sanitise a small vessel. Boil and cool ${r(10 * k.dry.n * y.dry.sachetG, 0)} mL or more of water (at least 10 × the yeast mass) to ${esc(t)} °C.`,
+        `Sanitize a small vessel. Boil and cool ${r(10 * k.dry.n * k.d.sachetG, 0)} mL or more of water (at least 10 × the yeast mass) to ${esc(t)}.`,
         'Sprinkle the yeast evenly onto the surface. Do not stir.',
         'Rest 15 to 30 min.',
         'Stir gently to a cream.',
-        'Pitch within 30 min; the temperature difference to the wort should be under 10 °C.',
+        `Pitch without delay; the temperature difference to the wort should be under ${us() ? '18 °F' : '10 °C'}.`,
         `Alternative per the manufacturer: direct pitch by sprinkling the dry yeast over the wort surface early in filling.`,
       ].map(x => `<li>${x}</li>`).join('');
     }
     const lq = $('#liqOut');
-    if (lq) lq.innerHTML = `<p>Viability at pitch: <b>${r(k.viab * 100, 0)} %</b>${y.mfgDate ? ` (${r(Math.max(0, Y.daysBetween(y.mfgDate, k.at)), 0)} days after manufacture)` : ' (no manufacture date: 100 % assumed)'}. Viable cells: <b>${r(k.src, 0)} B</b>.</p>
-      ${k.need ? `<p class="soft">Without a starter: ${k.packsNoStarter} pack${k.packsNoStarter > 1 ? 's' : ''} for ${r(k.need, 0)} B.</p>` : ''}`;
+    if (lq) lq.innerHTML = `<p>Viability at pitch: <b>${rd(k.viab * 100, 0)} %</b>${+y.viabPct > 0 ? '' : ' (loss with age not included)'}. Viable cells: <b>${rd(k.src, 0)} B</b>.</p>
+      ${k.packDays >= 0 ? `<p class="soft">${r(k.packDays, 0)} days after manufacture.</p>` : ''}${k.lab?.shelfDays && k.packDays > k.lab.shelfDays ? '<p class="warn">Near or past the shelf life of 5 to 7 months: a measured viability is needed.</p>' : ''}
+      ${k.packsNoStarter ? `<p class="soft">Without a starter: ${k.packsNoStarter} pack${k.packsNoStarter > 1 ? 's' : ''} for ${r(k.need, 0)} B.</p>` : ''}`;
     const sl = $('#slOut');
-    if (sl) sl.innerHTML = `<p>Viability at pitch: <b>${r(k.viab * 100, 0)} %</b>. Viable cells: <b>${r(k.src, 0)} B</b>${k.need ? `; ${k.src >= k.need ? 'enough' : `short by ${r(k.need - k.src, 0)} B`}` : ''}.${k.need && k.src > 0 ? ` Slurry for the target: ${r(k.need / k.src * (+y.slurry.mL || 0), 0)} mL.` : ''}</p>`;
+    if (sl) sl.innerHTML = `${k.slurryDays > Y.SLURRY_MAX_DAYS ? `<p class="warn">${r(k.slurryDays, 0)} days since harvest; recommended within two weeks.</p>` : ''}<p>Viability: <b>${rd(k.viab * 100, 0)} %</b>. Viable cells: <b>${rd(k.src, 0)} B</b>${k.need && isFinite(k.src) ? `; ${k.src >= k.need ? 'enough' : `short by ${r(k.need - k.src, 0)} B`}` : ''}.${k.need && k.src > 0 ? ` Slurry for the target: ${r(k.need / k.src * (+y.slurry.mL || 0), 0)} mL.` : ''}</p>`;
     if ($('#stOut')) {
-      (k.st?.steps || runSteps(b)).forEach((st, i) => { const a = $('#sdme' + i), bb = $('#sinoc' + i), c = $('#send' + i); if (a) a.textContent = r(st.dme, 0) + ' g'; if (bb) bb.textContent = r(st.inoc, 2) + ' B/g'; if (c) c.textContent = r(st.end, 0) + ' B'; });
-      $('#stOut').innerHTML = !y.starter.use ? '<p class="soft">Starter not in use.</p>' : k.st ? `<p>Starting cells ${r(k.src, 0)} B → <b>${r(k.st.cells, 0)} B</b> after ${k.st.steps.length} step${k.st.steps.length > 1 ? 's' : ''}; DME ${r(k.st.steps.reduce((a, s) => a + s.dme, 0), 0)} g in total.${k.st.steps.some(s => s.inoc > 3.5) ? ' <span class="bad">A step is above 3.5 B/g: no growth.</span>' : ''}</p>` : '';
+      (k.st?.steps || runSteps(b)).forEach((st, i) => { const a = $('#sdme' + i), bb = $('#sinoc' + i), c = $('#send' + i); if (a) a.textContent = r(st.dme, 0) + ' g'; if (bb) bb.textContent = rd(st.inoc, 2) + ' B/g'; if (c) c.textContent = rd(st.end, 0) + ' B'; });
+      $('#stOut').innerHTML = !y.starter.use ? '<p class="soft">Starter not in use.</p>' : k.st ? `<p>Starting cells ${rd(k.src, 0)} B → <b>${rd(k.st.cells, 0)} B</b> after ${k.st.steps.length} step${k.st.steps.length > 1 ? 's' : ''}; DME ${r(k.st.steps.reduce((a, s) => a + s.dme, 0), 0)} g in total.${k.st.steps.some(s => s.inoc > 3.5) ? ' <span class="bad">A step is above 3.5 B/g: no growth.</span>' : ''}</p>` : '';
       $('#prep').innerHTML = starterPrep(b, k);
       $('#tl').innerHTML = k.tl.map(e => `<li><b>${esc(fmtDT(e.at))}</b>: ${esc(e.label)}</li>`).join('') || '<li class="soft">No starter steps.</li>';
     }
@@ -1081,27 +1125,26 @@ V.yeast = {
     }
   }
 };
-// Starter preparation procedure, scaled to the planned steps.
+// Starter preparation procedure, scaled to the planned steps (values: Method, section 8).
 function starterPrep(b, k) {
   const y = b.yeast, steps = k.st?.steps || [];
   if (!y.starter.use || !steps.length) return '<li class="soft">No starter planned.</li>';
-  const air = { stir: 'on the stir plate', shake: 'with shaking whenever passing (every few hours)', none: 'without agitation' };
-  const src = y.form === 'liquid' ? `${r(+y.packs || 1, 0)} pack${(+y.packs || 1) > 1 ? 's' : ''} of ${esc(y.name || 'yeast')} (out of the refrigerator 2 to 3 h ahead to reach room temperature; swell the pack if it is a smack pack)` : `${r(+y.slurry.mL || 0, 0)} mL slurry (warmed to room temperature)`;
+  const air = { stir: 'on the stir plate', none: 'without agitation' };
+  const src = y.form === 'liquid' ? `${r(+y.packs || 1, 0)} pack${(+y.packs || 1) > 1 ? 's' : ''} of ${esc(y.name || 'yeast')} (out of the refrigerator 2 to 6 h ahead to reach room temperature; swell the pack if it is a smack pack)` : `${r(+y.slurry.mL || 0, 0)} mL slurry (warmed to room temperature)`;
   const water = () => esc(b.water?.source === 'di' ? '18 MΩ·cm DI' : 'RO');
-  const li = [];
+  const li = [], grow = fmtU('temp', 21, 0);
   steps.forEach((st, i) => {
     const n = steps.length > 1 ? `Step ${i + 1}: ` : '';
-    const mL = st.L * 1000;
     li.push(`${n}Weigh <b>${r(st.dme, 0)} g</b> light dry malt extract for <b>${r(st.L, 2)} L</b> at ${r(st.sg, 3)}. Mark ${r(st.L, 2)} L on the flask (or boil in a pot and transfer if the flask is not borosilicate).`);
-    li.push(`Dissolve the DME in about ${r(mL * 1.1, 0)} mL ${water()} water (≈10 % extra for boil-off). Optional: yeast nutrient at the label rate, and 1 to 2 drops of antifoam (e.g. Fermcap-S) to prevent boil-over.`);
-    li.push('Boil 10 to 15 min with a gentle boil, watching the first minutes for foam. Cover the mouth with aluminum foil for the last minutes of the boil.');
-    li.push(`Cool in a water bath to 18 to 22 °C with the foil in place. Top up to the ${r(st.L, 2)} L mark with boiled, cooled water. Check gravity if needed (target ${r(st.sg, 3)}).`);
-    li.push(`Sanitise the stir bar, pack or jar exterior, scissors and the foil edge. Aerate by swirling, then pitch ${i === 0 ? src : `the decanted slurry from step ${i}`}. Add the stir bar.`);
-    li.push(`Grow ${air[st.air] || ''} at 18 to 22 °C, foil loosely over the mouth (no airlock), for about ${Yeast.STEP_HOURS[st.air] || 48} h, until the krausen falls and the yeast settles.`);
-    if (i < steps.length - 1) li.push(`Refrigerate 12 to 24 h, decant the clear spent wort leaving the yeast cake, and continue with step ${i + 2}.`);
+    li.push(`Dissolve the DME in ${water()} water up to the ${r(st.L, 2)} L mark. Optional: yeast nutrient and antifoam, each at the label rate.`);
+    li.push('Boil gently for 20 min, watching the first minutes for foam. Cover the mouth with aluminum foil for the last minutes of the boil.');
+    li.push(`Cool in a water bath to ${grow} with the foil in place. Top up to the ${r(st.L, 2)} L mark with boiled, cooled water. Check gravity if needed (target ${r(st.sg, 3)}).`);
+    li.push(`Sanitize the stir bar, pack or jar exterior, scissors and the foil edge. Aerate by swirling, then pitch ${i === 0 ? src : `the yeast cake from step ${i}`}. Add the stir bar.`);
+    li.push(`Grow ${air[st.air] || ''} at ${grow}, foil loosely over the mouth (no airlock), for about ${Y.STEP_HOURS[st.air] || 48} h.`);
+    if (i < steps.length - 1) li.push(`Refrigerate for ${Y.SETTLE_H} h or more until the yeast has settled, pour off the clear wort, keep the yeast cake and continue with step ${i + 2}.`);
   });
-  if (y.starter.crash) li.push('Cold crash: refrigerate about 24 h (24 to 48 h) so the yeast settles. On brew day, decant the spent starter wort, leaving 100 to 200 mL. Let the slurry warm toward wort temperature (1 to 2 h), swirl to suspend and pitch into the aerated wort.');
-  li.push(`${y.starter.crash ? 'Alternative, pitch' : 'Pitch'} at high krausen: pitch the whole active starter 12 to 18 h after the last step begins, without crashing. Spent starter wort goes into the beer, so this suits starters up to about 5 to 10 % of the batch volume (here ${r(steps[steps.length - 1].L / Math.max(+b.batchL, 0.1) * 100, 0)} %).`);
+  if (y.starter.crash) li.push(`Cold crash: refrigerate for ${Y.SETTLE_H} h or more until the yeast has settled. On brew day, pour off the clear wort and keep the yeast cake. Let it warm out of the refrigerator, swirl to suspend and pitch into the aerated wort.`);
+  li.push('Alternative: pitch the whole active starter without refrigerating; its wort goes into the beer.');
   return li.map(x => `<li>${x}</li>`).join('');
 }
 function runSteps(b) { return Y.runStarter(0, b.yeast.starter.steps).steps; }
@@ -1175,7 +1218,7 @@ function hopWhen(h, bm) { return h.use === 'Dry hop' ? `dry hop, ${r(h.min, 0)} 
 V.sheet = {
   html() {
     const b = cur(), c = calc(b), k = yeastCalc(b), y = b.yeast, bm = +b.boilMin || 0;
-    const now = c.ok && c.planMl > 0 ? Math.round(c.planMl * 0.75 * 10) / 10 : 0;
+    const now = c.ok && c.planMl > 0 ? Math.round(c.planMl * ACID_FIRST * 10) / 10 : 0;
     const salts = which => C.SALTS.filter(sl => (which === 'mash' ? c.mashS : c.spS)[sl.id] > 0).map(sl => `${esc(sl.name)} ${r((which === 'mash' ? c.mashS : c.spS)[sl.id], 1)} g`).join(', ') || 'none';
     const kv = (a, v) => `<tr><td>${a}</td><td class="num">${v}</td></tr>`;
     return `<div class="head"><div><h1>Brew sheet</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · ${b.style ? esc(b.style) + ' · ' : ''}brew date ${esc(b.date)} · plan values only</p></div><div class="row noprint"><button data-act="printShop">Print</button></div></div>
@@ -1183,66 +1226,74 @@ V.sheet = {
     <div class="grid sheet">
       <section class="card"><h2>Targets</h2><table class="pm"><tbody>
         ${kv('Original gravity', c.ok ? r(c.grav.og, 3) : '–')}${kv('Pre-boil gravity', c.ok ? r(c.grav.pre, 3) : '–')}${kv('Pre-boil volume (hot)', fmtU('vol', c.v.preHot))}${kv('Post-boil volume (hot)', fmtU('vol', c.v.postHot))}${kv('Into fermenter', fmtU('vol', +b.batchL))}
-        ${kv('Mash pH (target / predicted)', c.ok ? `${r(c.tgt, 2)} / ${r(c.pHp, 2)}` : '–')}${kv('Bitterness (Tinseth)', b.hops.length ? r(c.ibu.tinseth, 0) + ' IBU' : '–')}${kv('Color', c.ok ? r(c.grav.srm, 0) + ' SRM' : '–')}
+        ${kv('Mash pH (target / predicted)', c.ok ? `${rd(c.tgt, 2)} / ${rd(c.pHp, 2)}` : '–')}${kv('Bitterness (Tinseth)', b.hops.length && c.kg ? r(c.ibu.tinseth, 0) + ' IBU' : '–')}${kv('Color', c.ok ? r(c.grav.srm, 0) + ' SRM' : '–')}
       </tbody></table></section>
       <section class="card"><h2>Water</h2><table class="pm"><thead><tr><th>Vessel</th><th class="n">Volume</th><th>Additions</th></tr></thead><tbody>
         <tr><td>Mash (strike)</td><td class="num">${fmtU('vol', c.v.mash)}</td><td>${salts('mash')}${now ? `; ${esc(c.acid.name)} ${r(now, 1)} mL` : ''}</td></tr>
         <tr><td>Sparge</td><td class="num">${fmtU('vol', c.v.sparge)}</td><td>${salts('sparge')}</td></tr>
-        <tr><td>Trim reserve</td><td></td><td>${now ? `${r(c.planMl - now, 1)} mL ${esc(c.acid.name)} at 10–15 min, if pH is high` : '–'}</td></tr>
+        <tr><td>Trim reserve</td><td></td><td>${now ? `${r(c.planMl - now, 1)} mL ${esc(c.acid.name)} at about 10 min, if pH is high` : '–'}</td></tr>
         </tbody></table><p class="soft" style="margin-top:6px">Source: ${b.water.source === 'di' ? '18 MΩ·cm DI' : b.water.source === 'custom' ? 'custom profile' : 'RO'}; total ${fmtU('vol', c.v.total)}.</p></section>
       <section class="card"><h2>Mash</h2><table class="pm"><tbody>
         ${b.grains.map(g => kv(esc(g.name), fmtU('mass', +g.kg))).join('')}
-        ${kv('Strike water temperature', c.ok ? fmtU('temp', c.strikeC, 0) : '–')}${kv('Mash temperature', fmtU('temp', +b.mash.tempC, 0))}${kv('Mash time', r(b.mash.min, 0) + ' min')}${kv('Sparge water temperature', fmtU('temp', +b.mash.spargeC, 0))}
+        ${kv('Strike water temperature', c.ok ? (isFinite(c.strikeC) ? fmtU('temp', c.strikeC, 0) : 'needs grain temperature (Brew day)') : '–')}${kv('Mash temperature', fmtU('temp', +b.mash.tempC, 0))}${kv('Mash time', r(b.mash.min, 0) + ' min')}${kv('Sparge water temperature', fmtU('temp', +b.mash.spargeC, 0))}
       </tbody></table></section>
       <section class="card"><h2>Boil, ${r(bm, 0)} min</h2><table class="pm"><thead><tr><th>Addition</th><th class="n">Amount</th><th>When</th></tr></thead><tbody>
         ${[...b.hops].sort((a, c2) => (+c2.min || 0) - (+a.min || 0)).map(h => `<tr><td>${esc(h.name || 'Hop')} ${h.alpha ? `<span class="soft">${r(h.alpha, 1)}% α</span>` : ''}</td><td class="num">${r(h.g, 0)} g</td><td>${hopWhen(h, bm)}</td></tr>`).join('') || '<tr><td class="soft" colspan="3">No hops.</td></tr>'}
         ${b.extras.filter(x => x.name).map(x => `<tr><td>${esc(x.name)}</td><td class="num">${esc(`${x.qty ?? ''} ${x.unit || ''}`.trim())}</td><td></td></tr>`).join('')}
       </tbody></table></section>
       <section class="card"><h2>Yeast</h2><p>${esc(yeastSummary(b))}</p>
-        ${y.form === 'dry' ? `<p class="soft">Rehydrate in ${r(10 * k.dry.n * y.dry.sachetG, 0)} mL water at ${esc(y.dry.rehydC)} °C, 15–30 min, or direct pitch.</p>` : ''}
+        ${y.form === 'dry' && k.dry ? `<p class="soft">Rehydrate in ${r(10 * k.dry.n * k.d.sachetG, 0)} mL water at ${esc(k.d.rehyd || 'the data-sheet temperature')}, 15–30 min, or direct pitch.</p>` : ''}
         ${k.tl.length ? `<ol class="steps">${k.tl.map(e => `<li><b>${esc(fmtDT(e.at))}</b>: ${esc(e.label)}</li>`).join('')}</ol>` : ''}
-        ${k.strain ? `<p class="soft">Fermentation ${k.strain.tempC[0]}–${k.strain.tempC[1]} °C (producer data).</p>` : ''}</section>
+        ${k.strain ? `<p class="soft">Fermentation ${tRange(k.strain.tempC)} (producer data).</p>` : ''}</section>
     </div>`;
   }
 };
 
 // ----- Brew day (guided) -----
-const pitchTarget = (b, k = yeastCalc(b)) => k.strain ? k.strain.tempC[0] : b.yeast.kind === 'lager' ? 10 : 18;
+// Pitch temperature target: the producer's fermentation range, or the range entered for an unlisted strain.
+function pitchTarget(b) {
+  const y = b.yeast, s = Y.STRAINS.find(x => x.id === y.strainId);
+  const rg = s ? s.tempC : y.tMinC !== '' && y.tMaxC !== '' && y.tMinC != null && y.tMaxC != null ? [+y.tMinC, +y.tMaxC] : null;
+  return rg ? tRange(rg) : null;
+}
+const noTemp = 'not set: fermentation range of the strain needed (Recipe)';
 function bdSteps(b) {
   const c = calc(b), k = yeastCalc(b), y = b.yeast, bm = +b.boilMin || 0;
-  const now = c.ok && c.planMl > 0 ? Math.round(c.planMl * 0.75 * 10) / 10 : 0;
+  const now = c.ok && c.planMl > 0 ? Math.round(c.planMl * ACID_FIRST * 10) / 10 : 0;
   const saltList = which => { const src = which === 'mash' ? c.mashS : c.spS; const l = C.SALTS.filter(sl => src[sl.id] > 0); return l.length ? `<ul class="plain">${l.map(sl => `<li><b>${r(src[sl.id], 1)} g</b> ${esc(sl.name)}</li>`).join('')}</ul>` : '<p class="soft">No salts.</p>'; };
   const timer = (key, min, label) => { const t = b.brewday.timers[key]; const run = t && t.pausedLeft == null; return `<div class="timer"><span class="soft">${label}</span><b class="clock num" data-clock="${key}" data-min="${min}">${fmtClock(t ? tLeft(t) : min * 60000)}</b>
     <div class="row">${run ? `<button data-act="tPause" data-t="${key}">Pause</button>` : `<button class="pri" data-act="tStart" data-t="${key}" data-min="${min}">${t ? 'Resume' : 'Start'} ${min} min timer</button>`}${t ? `<button class="ghost" data-act="tReset" data-t="${key}">Reset</button>` : ''}</div></div>`; };
   const ph = latest(b, 'mash15', 'pH')?.value;
   let trim = '';
-  if (c.ok && ph > 3 && ph < 8) {
+  if (c.phOk && ph > 3 && ph < 8) {
     const d = ph - c.tgt;
-    if (Math.abs(d) < 0.03) trim = `<div class="call"><div class="big">On target</div><span class="soft">No addition.</span></div>`;
-    else if (d > 0) { const n = c.beta * d / c.fa, ml = n / c.acid.mmolPerUnit; trim = `<div class="call"><span class="soft">Trim: add</span><div class="big num">${r(ml, 1)} mL</div><span class="soft">${esc(c.acid.name)}. Stir, wait 5 min, re-measure. β = ${r(c.beta, 0)} mEq/pH.</span></div>`; }
-    else { const gr = c.beta * -d / (1 + C.carb(c.tgt).q) * 84.007 / 1000; trim = `<div class="call"><span class="soft">${r(-d, 2)} below target. Optional:</span><div class="big num">${r(gr, 1)} g</div><span class="soft">baking soda. Stir, wait 5 min, re-measure.</span></div>`; }
+    if (!isFinite(d)) trim = '';
+    else if (Math.abs(d) < 0.03) trim = `<div class="call"><div class="big">On target</div><span class="soft">No addition.</span></div>`;
+    else if (d > 0) { const n = c.beta * d / c.fa, ml = n / c.acid.mmolPerUnit; trim = `<div class="call"><span class="soft">Trim: add</span><div class="big num">${r(ml, 1)} mL</div><span class="soft">${esc(c.acid.name)}. Stir and measure again after 10 min. β = ${r(c.beta, 0)} mEq/pH.</span></div>`; }
+    else { const gr = c.beta * -d / (1 + C.carb(c.tgt).q) * 84.007 / 1000; trim = `<div class="call"><span class="soft">${r(-d, 2)} below target. Optional:</span><div class="big num">${r(gr, 1)} g</div><span class="soft">baking soda. Stir and measure again after 10 min.</span></div>`; }
   }
   const ev = boilEvents(b), wp = b.hops.filter(h => h.use === 'Whirlpool'), fw = b.hops.filter(h => h.use === 'First wort');
   const hopRow = h => `<li><label class="chk"><input type="checkbox" data-act="hopIn" data-key="${esc('hop:' + (h.gid || b.hops.indexOf(h)))}" ${b.brewday.hopsIn['hop:' + (h.gid || b.hops.indexOf(h))] ? 'checked' : ''}><span><b>${r(h.g, 0)} g ${esc(h.name || 'hops')}</b> <span class="soft">${hopWhen(h, bm)}</span></span></label></li>`;
-  const pitchT = pitchTarget(b, k);
+  const pitchT = pitchTarget(b);
   return [
-    { id: 'water', title: 'Measure water', body: `<p>${b.water.source === 'di' ? '18 MΩ·cm DI' : 'RO'} water: <b>${fmtU('vol', c.v.total)}</b> in total.</p><p>Mash: <b>${fmtU('vol', c.v.mash)}</b>. Sparge: <b>${fmtU('vol', c.v.sparge)}</b>.</p>`, inputs: bdIn(b, 'water', 'tds', 'Water TDS', { ph: '0–10' }) },
-    { id: 'strike', title: 'Heat strike water, add salts and acid', body: `<p>Heat <b>${fmtU('vol', c.v.mash)}</b> to <b>${c.ok ? fmtU('temp', c.strikeC, 0) : '–'}</b> (mash ${fmtU('temp', +b.mash.tempC, 0)}, grain ${fmtU('temp', +b.mash.grainC, 0)}).</p><h3>Mash salts</h3>${saltList('mash')}${now ? `<h3>Acid</h3><p><b>${r(now, 1)} mL</b> ${esc(c.acid.name)} (75 % of ${r(c.planMl, 1)} mL; ${r(c.planMl - now, 1)} mL held back).</p><div class="row"><button data-act="bdAcid" data-ml="${now}">Log ${r(now, 1)} mL added</button></div>` : ''}`,
+    { id: 'water', title: 'Measure water', body: `<p>${b.water.source === 'di' ? '18 MΩ·cm DI' : 'RO'} water: <b>${fmtU('vol', c.v.total)}</b> in total.</p><p>Mash: <b>${fmtU('vol', c.v.mash)}</b>. Sparge: <b>${fmtU('vol', c.v.sparge)}</b>.</p>`, inputs: bdIn(b, 'water', 'tds', 'Water TDS') },
+    { id: 'strike', title: 'Heat strike water, add salts and acid', body: `<p>Measure the grain temperature first; the strike temperature follows from it.</p><div class="fields">${fld('Grain temperature', 'b.mash.grainC', 'temp', { d: 0 })}</div><p>Heat <b>${fmtU('vol', c.v.mash)}</b> to <b id="strikeT">${c.ok ? fmtU('temp', c.strikeC, 0) : '–'}</b> for a mash at ${fmtU('temp', +b.mash.tempC, 0)}.</p><h3>Mash salts</h3>${saltList('mash')}${now ? `<h3>Acid</h3><p><b>${r(now, 1)} mL</b> ${esc(c.acid.name)} (${ACID_FIRST * 100} % of ${r(c.planMl, 1)} mL; ${r(c.planMl - now, 1)} mL held back).</p><div class="row"><button data-act="bdAcid" data-ml="${now}">Log ${r(now, 1)} mL added</button></div>` : ''}`,
       inputs: bdIn(b, 'strike', 'temp', 'Strike water temperature') + bdIn(b, 'strike', 'acid', 'Acid added', { note: c.acid.name }) },
-    { id: 'mashin', title: 'Mash in', body: `<p>Add <b>${fmtU('mass', c.kg)}</b> grain to the strike water while stirring; break up dough balls. Check the temperature after 5 min; target <b>${fmtU('temp', +b.mash.tempC, 0)}</b>. Close the lid.</p>${timer('mash', +b.mash.min || 60, 'Mash')}`, inputs: bdIn(b, 'mashin', 'temp', 'Mash temperature') },
-    { id: 'mashph', title: 'Mash pH at 10–15 min', body: `<p>Take a sample, cool it to room temperature (20–25 °C), and read pH. Target <b>${r(c.tgt, 2)}</b>${c.ok ? `, predicted ${r(c.pHp, 2)}` : ''}.</p>${trim}`, inputs: bdIn(b, 'mash15', 'pH', 'Mash pH (cooled sample)') + bdIn(b, 'mash15', 'acid', 'Trim acid added', { tag: '-trim', note: c.acid.name + ' (trim)' }) },
-    { id: 'sparge', title: 'Lauter and batch sparge', body: `<ol class="steps"><li>At the end of the mash, vorlauf until clear and drain the first runnings into the kettle.</li><li>Add <b>${fmtU('vol', c.v.sparge)}</b> sparge water at <b>${fmtU('temp', +b.mash.spargeC, 0)}</b> with the sparge salts, stir well, rest 10 min.</li><li>Vorlauf and drain completely.</li></ol><h3>Sparge salts</h3>${saltList('sparge')}${fw.length ? `<h3>First wort hops</h3><ul class="plain">${fw.map(hopRow).join('')}</ul>` : ''}<p class="soft">Target pre-boil: ${fmtU('vol', c.v.preHot)} at ${c.ok ? r(c.grav.pre, 3) : '–'}.</p>`,
+    { id: 'mashin', title: 'Mash in', body: `<p>Add <b>${fmtU('mass', c.kg)}</b> grain to the strike water while stirring; break up dough balls. Check the temperature after stirring; target <b>${fmtU('temp', +b.mash.tempC, 0)}</b>. Close the lid.</p>${timer('mash', +b.mash.min || 60, 'Mash')}`, inputs: bdIn(b, 'mashin', 'temp', 'Mash temperature') },
+    { id: 'mashph', title: 'Mash pH at about 10 min', body: `<p>Take a sample, cool it to room temperature (20–25 °C), and read pH. Target <b>${rd(c.tgt, 2)}</b>${c.phOk ? `, predicted ${r(c.pHp, 2)}` : ''}.</p>${trim}`, inputs: bdIn(b, 'mash15', 'pH', 'Mash pH (cooled sample)') + bdIn(b, 'mash15', 'acid', 'Trim acid added', { tag: '-trim', note: c.acid.name + ' (trim)' }) },
+    { id: 'sparge', title: 'Lauter and batch sparge', body: `<ol class="steps"><li>At the end of the mash, vorlauf until clear and drain the first runnings into the kettle.</li><li>Add <b>${fmtU('vol', c.v.sparge)}</b> sparge water at <b>${fmtU('temp', +b.mash.spargeC, 0)}</b> with the sparge salts, stir well, rest 15 min.</li><li>Vorlauf and drain completely.</li></ol><h3>Sparge salts</h3>${saltList('sparge')}${fw.length ? `<h3>First wort hops</h3><ul class="plain">${fw.map(hopRow).join('')}</ul>` : ''}<p class="soft">Target pre-boil: ${fmtU('vol', c.v.preHot)} at ${c.ok ? r(c.grav.pre, 3) : '–'}.</p>`,
       inputs: bdIn(b, 'preboil', 'vol', 'Pre-boil volume (hot)') + bdIn(b, 'preboil', 'sg', 'Pre-boil gravity', { ph: c.ok ? r(c.grav.pre, 3) : '' }) },
     { id: 'boil', title: `Boil, ${r(bm, 0)} min`, body: `${timer('boil', bm, 'Boil')}<h3>Hop additions</h3>${ev.length ? `<ul class="plain">${ev.map(x => hopRow(x.h)).join('')}</ul>` : '<p class="soft">No boil hops.</p>'}<p class="soft">Alerts sound at each addition while the app is open; the screen is kept on during timers where supported.</p>`, inputs: '' },
     { id: 'knockout', title: 'Flame out', body: `<p>Measure the hot volume. Target <b>${fmtU('vol', c.v.postHot)}</b>.</p>${wp.length ? `<h3>Whirlpool hops</h3><ul class="plain">${wp.map(hopRow).join('')}</ul>` : ''}`, inputs: bdIn(b, 'knockout', 'vol', 'Post-boil volume (hot)') },
-    { id: 'chill', title: 'Chill', body: `<p>Chill to <b>${fmtU('temp', pitchT, 0)}</b> or slightly below${k.strain ? ` (${esc(k.strain.name)}: ${k.strain.tempC[0]}–${k.strain.tempC[1]} °C)` : ''}. Transfer to the sanitised fermenter.</p>`, inputs: bdIn(b, 'chill', 'temp', 'Wort temperature') },
-    { id: 'o2', title: 'Oxygenate', body: `<p>Typical for ${fmtU('vol', +b.batchL)} of ale wort: pure O₂ through a 0.5 µm stone, about 60 s at 1 L/min; higher gravity or lager wort takes more. Shaking or splashing reaches lower dissolved O₂.</p>`, inputs: bdIn(b, 'chill', 'o2', 'Oxygen time') },
-    { id: 'pitch', title: 'Pitch yeast', body: `<p>${esc(yeastSummary(b))}</p>${y.form === 'dry' ? `<p class="soft">Rehydrated or direct pitch (Yeast page).</p>` : k.useStarter ? `<p class="soft">Decant the starter, leaving 100–200 mL, swirl and pitch.</p>` : ''}<div class="row"><button class="pri" data-act="pitchNow">Pitched now</button>${y.log.pitchAt ? `<span class="soft">Pitched ${esc(y.log.pitchAt.replace('T', ' '))}</span>` : ''}</div>`,
-      inputs: `<p class="soft wide">Target pitch temperature: <b>${fmtU('temp', pitchT, 0)}</b></p>` + fld('Pitch temperature (actual)', 'b.yeast.log.pitchC', 'temp', { d: 1 }) },
+    { id: 'chill', title: 'Chill', body: `<p>Chill to <b>${pitchT || noTemp}</b>${k.strain ? ` (${esc(k.strain.name)}, producer’s range)` : ''}. Transfer to the sanitized fermenter.</p>`, inputs: bdIn(b, 'chill', 'temp', 'Wort temperature') },
+    { id: 'o2', title: 'Oxygenate', body: `<p>Pure O₂ through a 0.5 µm stone for 60 s gives about 12 ppm. Need: about 1 ppm per °P${c.ok ? `, here about ${r(Y.plato(c.grav.og), 0)} ppm` : ''}. Shaking reaches about 8 ppm.</p>`, inputs: bdIn(b, 'chill', 'o2', 'Oxygen time') },
+    { id: 'pitch', title: 'Pitch yeast', body: `<p>${esc(yeastSummary(b))}</p>${y.form === 'dry' ? `<p class="soft">Rehydrated or direct pitch (Yeast page).</p>` : k.useStarter ? `<p class="soft">Pour off the clear wort, keep the yeast cake, swirl and pitch.</p>` : ''}<div class="row"><button class="pri" data-act="pitchNow">Pitched now</button>${y.log.pitchAt ? `<span class="soft">Pitched ${esc(y.log.pitchAt.replace('T', ' '))}</span>` : ''}</div>`,
+      inputs: `<p class="soft wide">Target pitch temperature: <b>${pitchT || noTemp}</b></p>` + fld('Pitch temperature (actual)', 'b.yeast.log.pitchC', 'temp', { d: 1 }) },
     { id: 'og', title: 'Original gravity and volume', body: `<p>Target OG <b>${c.ok ? r(c.grav.og, 3) : '–'}</b>, ${fmtU('vol', +b.batchL)} into the fermenter.</p>`, inputs: bdIn(b, 'knockout', 'sg', 'Original gravity', { ph: c.ok ? r(c.grav.og, 3) : '' }) + bdIn(b, 'ferm', 'vol', 'Volume into fermenter') },
   ];
 }
 V.brewday = {
+  out() { const el = $('#strikeT'), c = calc(cur()); if (el) el.textContent = c.ok ? fmtU('temp', c.strikeC, 0) : '–'; },
   html() {
     const b = cur(), steps = bdSteps(b), i = Math.max(0, Math.min(steps.length - 1, +b.brewday.step || 0)), st = steps[i];
     return `<div class="bd">
@@ -1263,7 +1314,7 @@ V.ferment = {
       <div class="row">${['Fermenting', 'Conditioning', 'On tap'].map(x => `<button class="${b.status === x ? 'sel' : ''}" aria-pressed="${b.status === x}" data-act="setStatus" data-s="${x}">${x}</button>`).join('')}</div></div>
     <div class="g2">
       <section class="card"><h2>Yeast log</h2><div class="fields">
-        <p class="wide">Pitch: target <b>${fmtU('temp', pitchTarget(b), 0)}</b>, actual <b>${y.log.pitchC !== '' && y.log.pitchC != null ? esc(fmtU('temp', y.log.pitchC, 1)) : '–'}</b> <span class="soft">(entered on Brew day)</span></p>
+        <p class="wide">Pitch: target <b>${pitchTarget(b) || '–'}</b>, actual <b>${y.log.pitchC !== '' && y.log.pitchC != null ? esc(fmtU('temp', y.log.pitchC, 1)) : '–'}</b> <span class="soft">(entered on Brew day)</span></p>
         <label>Pitched at${dtIn('b.yeast.log.pitchAt', 'datetime-local')}</label><label>First visible activity${dtIn('b.yeast.log.activeAt', 'datetime-local')}</label>
         <label class="wide">Notes<input type="text" data-k="b.yeast.log.notes" data-kind="text" id="f-b-yeast-log-notes" value="${esc(y.log.notes)}" placeholder="Krausen height, blow-off, off-flavors, harvest"></label>
       </div><div class="kpis" id="ylog" style="margin-top:14px"></div><p class="soft" style="margin-top:8px">OG from the brew-day step; FG from the readings.</p></section>
@@ -1305,7 +1356,7 @@ function shopItems(b) {
   if (hl.length) groups.push({ title: 'Hops', items: hl });
   const y = b.yeast || {}, yl = [];
   const yc = yeastCalc(b);
-  if (y.name && y.form === 'dry') yl.push({ key: 'yeast', name: y.name, amount: `${yc.dry.n} × ${r(+y.dry.sachetG, 1)} g sachet${yc.dry.n > 1 ? 's' : ''}`, note: `${r(yc.dry.gPerHL, 0)} g/hL` });
+  if (y.name && y.form === 'dry') yl.push({ key: 'yeast', name: y.name, amount: yc.dry ? `${yc.dry.n} × ${r(yc.d.sachetG, 1)} g sachet${yc.dry.n > 1 ? 's' : ''}` : '–', note: yc.dry ? `${r(yc.dry.gPerHL, 0)} g/hL` : 'dose needed (Yeast page)' });
   else if (y.name && y.form === 'liquid') yl.push({ key: 'yeast', name: y.name, amount: `${r(+y.packs || 1, 0)} pack${(+y.packs || 1) > 1 ? 's' : ''}`, note: 'Keep cold; check the manufacture date' });
   if (yc.st && yc.st.steps.length) yl.push({ key: 'dme', name: 'Dry malt extract (starter)', amount: `${r(yc.st.steps.reduce((a, s) => a + s.dme, 0), 0)} g`, note: yc.st.steps.map(s => `${r(s.L, 1)} L at ${r(s.sg, 3)}`).join(', ') });
   if (yl.length) groups.push({ title: 'Yeast', items: yl });
@@ -1339,7 +1390,7 @@ V.shop = {
     if (!groups.length) { el.innerHTML = `<div class="empty">${glass(6)}<h2>Empty list</h2><p class="soft">Add malts, hops and yeast on the Recipe page.</p><a href="#recipe">Go to Recipe</a></div>`; return; }
     const left = groups.reduce((a, g) => a + g.items.filter(it => !b.shop.have[it.key]).length, 0);
     el.innerHTML = `<p class="soft noprint">${left ? `${left} item${left > 1 ? 's' : ''} to buy` : 'All items in stock.'}</p><div class="grid">${groups.map(g => `<section class="card shop"><h2>${esc(g.title)}</h2><ul>
-      ${g.items.map(it => `<li class="${b.shop.have[it.key] ? 'got' : ''}"><label><input type="checkbox" data-act="have" data-key="${esc(it.key)}" ${b.shop.have[it.key] ? 'checked' : ''}><span><b>${esc(it.name)}</b><span class="soft">${esc(it.note)}</span>${it.subs ? `<span class="soft subs">Also sold as / substitute: ${esc(it.subs)}</span>` : ''}</span><span class="num amt">${esc(it.amount)}</span></label></li>`).join('')}
+      ${g.items.map(it => `<li class="${b.shop.have[it.key] ? 'got' : ''}"><label><input type="checkbox" data-act="have" data-key="${esc(it.key)}" ${b.shop.have[it.key] ? 'checked' : ''}><span><b>${esc(it.name)}</b><span class="soft">${esc(it.note)}</span>${it.subs ? `<span class="soft subs">Similar type and color: ${esc(it.subs)}</span>` : ''}</span><span class="num amt">${esc(it.amount)}</span></label></li>`).join('')}
       </ul></section>`).join('')}</div>`;
   }
 };
@@ -1456,7 +1507,7 @@ V.equipment = {
     <div class="grid">
       <section class="card"><h2>Mash</h2><div class="fields">
         ${fld(sym('Brewhouse efficiency', '<i>η</i>'), 'eq.effPct', 'num', { u: '%' })}${fld(sym('Mash thickness', '<i>θ</i>'), 'eq.thicknessLpkg', 'thick')}
-        ${fld(sym('Grain absorption', '<i>a</i>'), 'eq.absorbLpkg', 'absorb')}${fld(sym('Dead space', '<i>V</i><sub>d</sub>'), 'eq.mashDeadL', 'vol')}
+        ${fld(sym('Grain absorption', '<i>a</i>'), 'eq.absorbLpkg', 'absorb')}${fld(sym('Dead space', '<i>V</i><sub>d</sub>'), 'eq.mashDeadL', 'vol', { ph: 'measure' })}
         ${fld(sym('Strike temperature allowance', 'Δ<i>T</i><sub>tun</sub>'), 'eq.strikeAdjC', 'dtemp')}${fld('Mash tun capacity (fill check)', 'eq.mashTunL', 'vol')}
       </div></section>
       <section class="card"><h2>Boil</h2><div class="fields">
@@ -1465,7 +1516,7 @@ V.equipment = {
         ${fld('Kettle capacity (boil-over check)', 'eq.kettleL', 'vol')}
       </div></section>
       <section class="card"><h2>Fermentation and yeast</h2><div class="fields">
-        ${fld(sym('Default batch size', '<i>V</i><sub>f</sub>'), 'eq.batchL', 'vol')}${fld('Starter flask, usable volume', 'eq.flaskL', 'num', { d: 1, u: 'L' })}
+        ${fld(sym('Default batch size', '<i>V</i><sub>f</sub>'), 'eq.batchL', 'vol')}${fld('Starter flask, usable volume', 'eq.flaskL', 'num', { d: 1, u: 'L', ph: 'measure' })}
         <label>Stir plate${sel('eq.stirPlate', [['true', 'Yes'], ['false', 'No']], String(e.stirPlate !== false), 'data-bool="1"')}</label>
       </div><p class="soft" style="margin-top:10px">Default batch size and boil time are copied into each new batch. Flask volume and stir plate set the starter plan on Yeast (eqs ${eqNo('grow')}, ${eqNo('gx')}).</p></section>
       <section class="card"><h2>Water</h2><div class="fields">
@@ -1490,18 +1541,18 @@ V.equipment = {
 const KINDS = [['base', 'Base / kilned'], ['crystal', 'Crystal / caramel'], ['roast', 'Roasted'], ['acid', 'Acidulated'], ['adjunct', 'Adjunct']];
 V.malts = {
   html() {
-    return `<div class="head"><div><h1>Malt library</h1><p class="soft" style="margin:6px 0 0">pHᵢ⁰ is the distilled-water mash pH; bᵢ the buffering capacity in mEq/(kg·pH). Estimates are derived from type and color; measured values replace them.</p></div><button class="pri" data-act="addMalt">Add malt</button></div>
-    <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Type</th><th>Color [°L]</th><th>Extract [ppg]</th><th>pHᵢ⁰</th><th>bᵢ</th><th>Lactic [%]</th><th>Also sold as / substitutes</th><th>Source</th><th></th></tr></thead><tbody>
+    return `<div class="head"><div><h1>Malt library</h1><p class="soft" style="margin:6px 0 0">pHᵢ⁰ is the distilled-water mash pH; bᵢ the buffering capacity in mEq/(kg·pH). Defaults are published group means; a measured value replaces them.</p></div><button class="pri" data-act="addMalt">Add malt</button></div>
+    <section class="card"><div class="scroll"><table class="stack lib"><thead><tr><th>Name</th><th>Type</th><th>Color [°L]</th><th>Extract [ppg]</th><th>pHᵢ⁰</th><th>bᵢ</th><th>Lactic [%]</th><th>Similar type and color</th><th>Source</th><th></th></tr></thead><tbody>
     ${S.malts.map((m, i) => `<tr><td>${inp(`malts.${i}.name`, 'text', { aria: 'Name' })}</td>
       <td><select data-act="kind" data-i="${i}" aria-label="Type">${KINDS.map(([v, t]) => `<option value="${v}" ${v === m.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
       <td>${inp(`malts.${i}.L`, 'num', { d: 1, aria: 'Color' })}</td><td>${inp(`malts.${i}.ppg`, 'num', { d: 0, aria: 'Extract' })}</td>
       <td>${inp(`malts.${i}.pHDI`, 'num', { d: 2, step: '0.01', aria: 'pH DI' })}</td><td>${inp(`malts.${i}.b`, 'num', { d: 0, aria: 'Buffer' })}</td>
       <td>${m.kind === 'acid' ? inp(`malts.${i}.acidPct`, 'num', { d: 1, aria: 'Lactic acid percent' }) : ''}</td>
-      <td>${inp(`malts.${i}.subs`, 'text', { aria: 'Also sold as or substitutes', cls: 'subs' })}</td>
-      <td>${m.src === 'est' ? '<span class="soft">Estimate</span>' : `<span class="tag">Measured</span> <button class="ghost" data-act="estMalt" data-i="${i}">Re-estimate</button>`}</td>
+      <td>${inp(`malts.${i}.subs`, 'text', { aria: 'Similar type and color', cls: 'subs' })}</td>
+      <td><select data-act="maltSrc" data-i="${i}" aria-label="Source of pH and buffering"><option value="">${m.src === 'measured' ? 'Measured or entered' : 'Needed: enter or choose'}</option>${C.MALT_GROUPS.map(q => `<option value="${q.id}" ${q.id === m.src ? 'selected' : ''}>Group mean: ${esc(q.name)}</option>`).join('')}</select></td>
       <td><button class="x" data-act="delMalt" data-i="${i}" aria-label="Remove ${esc(m.name)}">×</button></td></tr>`).join('')}
     </tbody></table></div>
-    <p class="soft" style="margin-top:10px">For acidulated malt the lactic acid is counted separately and the malt itself is treated like a pale base malt. Default 3 %: Weyermann states 1 to 2 %, but titrations by Troester (315 and 358 mEq/kg to pH 5.7) correspond to about 3 %.</p></section>`;
+    <p class="soft" style="margin-top:10px">For acidulated malt the lactic acid is counted separately and the malt itself is assumed to behave like Pilsner malt. Default 3 %: Weyermann states 1 to 2 %, but titrations by Troester (315 and 358 mEq/kg to pH 5.7) correspond to about 3 %.</p></section>`;
   }
 };
 
@@ -1541,36 +1592,69 @@ const EQ_LIST = [
   // Yeast
   ['cells', '<i>N</i> = <i>r</i><sub>p</sub><i>V</i><sub>f,L</sub><i>P</i>'],
   ['plato', '<i>P</i> = −616.868 + 1111.14 SG − 630.272 SG<sup>2</sup> + 135.997 SG<sup>3</sup>'],
-  ['viab', '<i>ϕ</i> = max(0, 1 − <i>k</i><sub>v</sub><i>t</i><sub>a</sub>),&nbsp; <i>N</i><sub>0</sub> = <i>n</i><sub>p</sub><i>N</i><sub>p</sub><i>ϕ</i>&nbsp; (liquid),&nbsp; <i>N</i><sub>0</sub> = <i>V</i><sub>sl</sub><i>c</i><sub>sl</sub><i>ϕ</i><sub>h</sub><i>ϕ</i>&nbsp; (slurry)'],
-  ['dme', '<i>m</i><sub>DME</sub> = 2.727 (SG<sub>s</sub> − 1) · 1000 <i>V</i><sub>s</sub>'],
-  ['grow', '<i>x</i> = <i>N</i><sub>in</sub> / <i>m</i><sub>DME</sub>,&nbsp; Δ<i>N</i> = <i>g</i>(<i>x</i>) <i>m</i><sub>DME</sub>'],
-  ['gx', '<i>g</i><sub>stir</sub> = 1.4 (<i>x</i> &lt; 1.4); 2.33 − 0.67<i>x</i> (1.4 ≤ <i>x</i> ≤ 3.5);&nbsp; <i>g</i><sub>shake</sub> = 0.62;&nbsp; <i>g</i><sub>none</sub> = 0.4;&nbsp; <i>g</i> = 0 (<i>x</i> &gt; 3.5)'],
+  ['viab', '<i>N</i><sub>0</sub> = <i>n</i><sub>p</sub><i>N</i><sub>p</sub><i>ϕ</i>&nbsp; (liquid),&nbsp; <i>N</i><sub>0</sub> = <i>V</i><sub>sl</sub><i>c</i><sub>sl</sub><i>ϕ</i>&nbsp; (slurry)'],
+  ['dme', '<i>m</i><sub>DME</sub> = 2.70 (SG<sub>s</sub> − 1) · 1000 <i>V</i><sub>s</sub>'],
+  ['mext', '<i>m</i><sub>E</sub> = 10 SG<sub>s</sub><i>P</i><sub>s</sub><i>V</i><sub>s</sub>'],
+  ['grow', '<i>x</i> = <i>N</i><sub>in</sub> / <i>m</i><sub>E</sub>,&nbsp; Δ<i>N</i> = <i>g</i>(<i>x</i>) <i>m</i><sub>E</sub>'],
+  ['gx', '<i>g</i><sub>stir</sub> = 1.4 (<i>x</i> &lt; 1.4); 2.33 − 0.67<i>x</i> (1.4 ≤ <i>x</i> ≤ 3.5);&nbsp; <i>g</i><sub>none</sub> = 0.4;&nbsp; <i>g</i> = 0 (<i>x</i> &gt; 3.5)'],
   ['dry', '<i>n</i><sub>sachet</sub> = ⌈<i>D</i><sub>min</sub><i>V</i><sub>f,L</sub> / (100 <i>m</i><sub>sachet</sub>)⌉'],
   ['aa', 'AA = 100 (OG − FG) / (OG − 1)'],
+  ['abv', 'ABV = 131.25 (OG − FG)'],
 ];
 const EQ = Object.fromEntries(EQ_LIST.map(([k, h], i) => [k, { n: i + 1, h }]));
 const eqn = k => `<div class="eq"><span>${EQ[k].h}</span><span class="eqn">(${EQ[k].n})</span></div>`;
 const eqs = (...ks) => ks.map(eqn).join('');
 const eqNo = k => EQ[k].n;
 
-// References, ACS style. Web sources carry the access date of the check.
+// References, ACS style, numbered in order of first citation on the Method page. Every entry was opened;
+// the access date is the date of that check.
 const REF_LIST = [
-  ['palmerWater', 'Palmer, J.; Kaminski, C. <i>Water: A Comprehensive Guide for Brewers</i>; Brewers Publications: Boulder, CO, 2013.'],
-  ['kolbach', 'Kolbach, P. Der Einfluss des Brauwassers auf das pH von Würze und Bier. <i>Monatsschrift für Brauerei</i> (Wissenschaftliche Beilage) <b>1953</b>, <i>6</i> (5).'],
-  ['delange', 'deLange, A. J. Alkalinity, Hardness, Residual Alkalinity and Malt Phosphate: Factors in the Establishment of Mash pH. <i>Cerevisia</i> <b>2004</b>, <i>29</i> (4).'],
-  ['troesterPH', 'Troester, K. The Effect of Brewing Water and Grist Composition on the pH of the Mash. braukaiser.com. http://braukaiser.com/documents/effect_of_water_and_grist_on_mash_pH.pdf (accessed 2026-12-20).'],
-  ['crc', 'Lide, D. R., Ed. <i>CRC Handbook of Chemistry and Physics</i>, 84th ed.; CRC Press: Boca Raton, FL, 2003.'],
-  ['palmerHTB', 'Palmer, J. J. <i>How to Brew</i>, 4th ed.; Brewers Publications: Boulder, CO, 2017.'],
-  ['rager', 'Rager, J. Calculating Hop Bitterness in Beer. <i>Zymurgy</i> (Special Issue) <b>1990</b>, 53–54.'],
-  ['tinseth', 'Tinseth, G. Glenn’s Hop Utilization Numbers. https://realbeer.com/hops/research.html (accessed 2026-12-20).'],
+  ['palmer18', 'Palmer, J. J. What to Expect When You are Extracting. <i>How to Brew</i>, online ed.; Chapter 18. https://howtobrew.com/section-3/chapter-18 (accessed 2026-12-31).'],
   ['morey', 'Morey, D. A. Approximation of beer color from malt color units, as reposted in: Linton, M. Dan Morey on Beer Color Estimation. Brush Valley Brewer, Dec 8, 2009. https://brushvalleybrewer.marklinton.net/2009/12/08/dan-morey-on-beer-color-estimation/ (accessed 2026-12-20).'],
-  ['whiteZ', 'White, C.; Zainasheff, J. <i>Yeast: The Practical Guide to Beer Fermentation</i>; Brewers Publications: Boulder, CO, 2010.'],
-  ['bfPitch', 'Brewer’s Friend. Yeast Pitch Rates Explained. Nov 7, 2012. https://www.brewersfriend.com/2012/11/07/yeast-pitch-rates-explained (accessed 2026-12-20).'],
-  ['troesterGrow', 'Troester, K. Estimating Yeast Growth. braukaiser.com, Nov 3, 2012. http://braukaiser.com/blog/blog/2012/11/03/estimating-yeast-growth/ (accessed 2026-12-20).'],
-  ['brewUnited', 'BrewUnited. Homebrew Dad’s Online Yeast Starter Calculator. http://www.brewunited.com/yeast_calculator.php (accessed 2026-12-24).'],
+  ['tinseth', 'Tinseth, G. Glenn’s Hop Utilization Numbers. https://realbeer.com/hops/research.html (accessed 2026-12-20).'],
   ['hopsFaq', 'Pyle, N. Norm Pyle’s Hops FAQ. https://realbeer.com/hops/FAQ.html (accessed 2026-12-24).'],
+  ['troesterPH', 'Troester, K. The Effect of Brewing Water and Grist Composition on the pH of the Mash. braukaiser.com. http://braukaiser.com/documents/effect_of_water_and_grist_on_mash_pH.pdf (accessed 2026-12-20).'],
+  ['delange', 'deLange, A. J. Alkalinity, Hardness, Residual Alkalinity and Malt Phosphate: Factors in the Establishment of Mash pH. <i>Cerevisia</i> <b>2004</b>, <i>29</i> (4). https://themodernbrewhouse.com/wp-content/uploads/2016/11/Final_galley.pdf (accessed 2026-12-31).'],
+  ['palmerStrike', 'Palmer, J. J. <i>How to Brew</i>, online ed.; Chapter 16. https://howtobrew.com/section-3/chapter-16 (accessed 2026-12-31).'],
+  ['wlPack', 'White Labs. PurePitch Next Generation For Homebrewers. https://www.whitelabs.com/ppnghb?id=77 (accessed 2027-01-01).'],
+  ['wlLager', 'White Labs. Tips From The Pitch – Lagers. Feb 25, 2025. https://blog.whitelabs.com/tips-from-the-pitch-lagers (accessed 2026-12-31).'],
+  ['wlStarter', 'White Labs. How to Make a Yeast Starter 101. May 16, 2023. https://blog.whitelabs.com/how-to-make-a-yeast-starter-101 (accessed 2026-12-31).'],
+  ['troesterGrow', 'Troester, K. Estimating Yeast Growth. braukaiser.com, Nov 3, 2012. http://braukaiser.com/blog/blog/2012/11/03/estimating-yeast-growth/ (accessed 2026-12-20).'],
+  ['s04', 'Fermentis. SafAle S-04. https://fermentis.com/en/product/safale-s-04/ (accessed 2026-12-31).'],
+  ['us05', 'Fermentis. SafAle US-05. https://fermentis.com/en/product/safale-us-05 (accessed 2026-12-31).'],
+  ['w34', 'Fermentis. SafLager W-34/70. https://fermentis.com/en/product/saflager-w-34-70/ (accessed 2026-12-31).'],
+  ['palmerBoot', 'Palmer, J. Deep Dive with Brewing Water. BYO Online Bootcamp, Mar 2023. https://byo.com/wp-content/uploads/Water-Bootcamp2023.pdf (accessed 2026-12-31).'],
+  ['palmerPH', 'Palmer, J. Brewing Water Treatments. BYO NanoCon, 2020. https://byo.com/wp-content/uploads/Brewing-Water-Treatments-John-Palmer-1.pdf (accessed 2026-12-31).'],
+  ['bcs', 'Zainasheff, J.; Palmer, J. J. <i>Brewing Classic Styles</i>; Brewers Publications: Boulder, CO, 2007; pp 40–41.'],
+  ['palmer17', 'Palmer, J. J. Getting the Wort Out. <i>How to Brew</i>, online ed.; Chapter 17. https://howtobrew.com/section-3/chapter-17 (accessed 2027-01-01).'],
+  ['allGrain', 'Blichmann, J.; Palmer, J. All-Grain Brewing Essentials. BYO Boot Camp, 2021. https://byo.com/wp-content/uploads/All-grainEssentials2021.pdf (accessed 2026-12-31).'],
+  ['briess60', 'Briess. Caramel Malt 60L, Product Information, Apr 25, 2021. https://brewingwithbriess.com/wp-content/uploads/documents/Briess-PISB-Caramel-Malt-60L.pdf (accessed 2027-01-01).'],
+  ['weyProducts', 'Weyermann. Specialty Malts, Brewery, Crop 2024. https://www.maltbazaren.dk/images/WEYERMANN_PRODUCTS_BREWERY_US.pdf (accessed 2027-01-01).'],
+  ['best', 'BESTMALZ. Malt Brochure, Jan 2026. https://bestmalz.de/wp-content/uploads/2026/01/BESTMALZ_Malz-Broschuere_ENG_A6_2026-01_WEB.pdf (accessed 2026-12-31).'],
+  ['weyPale', 'Weyermann. Pale Ale Malt, Specification, 2016. https://shop.textalk.se/shop/11011/files/Weyermann/2016/weyermann_pale_ale_malt_specification_2016.pdf (accessed 2026-12-31).'],
+  ['weyVienna', 'Weyermann. Vienna Malt, Specification, 2016. https://shop.textalk.se/shop/11011/files/Weyermann/2016/weyermann_vienna_malt_specification_2016.pdf (accessed 2026-12-31).'],
+  ['weyMunich', 'Weyermann. Munich Malt Type 1, Specification, 2016. https://shop.textalk.se/shop/11011/files/Weyermann/2016/weyermann_munich_malt_type_1_specification_2016.pdf (accessed 2026-12-31).'],
+  ['weyCara', 'Weyermann. CARAMUNICH Type 1, Specification. https://cdn.shopify.com/s/files/1/0615/0291/4742/files/Weyermann_CARAMUNICHType1_Specification.pdf (accessed 2026-12-31).'],
+  ['weyCarafa', 'Weyermann. Carafa Special Type 2, Specification. https://charlesfaram.com/int/wp-content/uploads/2024/08/Weyermann-Carafa-Special-Type-2-Crushed-Y331_21375025_01.pdf (accessed 2026-12-31).'],
   ['riffe', 'Riffe, D. M.; Spencer, M. A Homebrewing Perspective on Mash pH III: Distilled-Water pH and Buffering Capacity of the Grist. 2018. http://sonsofalchemy.org/wp-content/uploads/2019/01/GristpHBuff.pdf (accessed 2026-12-24).'],
-  ['dunweber', 'Dünweber, C. L. Bryggeberegninger. https://www.dunweber.com/docs/beer/brewcalc/ (accessed 2026-12-24).'],
+  ['weyAcid', 'Weyermann. Acidulated Malt. https://www.weyermann.de/en-us/product/weyermann-acidulated-malt-2/ (accessed 2026-12-31).'],
+  ['wyStarter', 'Wyeast. Making a Yeast Starter. July 30, 2025. https://wyeastlab.com/making-starter (accessed 2026-12-31).'],
+  ['wy1007', 'Wyeast. 1007 German Ale. https://wyeastlab.com/product/german-ale (accessed 2026-12-31).'],
+  ['wy1728', 'Wyeast. 1728 Scottish Ale. https://wyeastlab.com/product/scottish-ale/ (accessed 2026-12-31).'],
+  ['wlp004', 'White Labs. WLP004 Irish Ale Yeast. https://www.whitelabs.com/yeast-bank/wlp004-irish-ale-yeast (accessed 2026-12-31).'],
+  ['wlp036', 'White Labs. WLP036 Düsseldorf Alt Ale Yeast. https://www.whitelabs.com/yeast-bank/wlp036-d-sseldorf-alt-ale-yeast (accessed 2026-12-31).'],
+  ['wySlurry', 'Wyeast. Yeast Harvesting & Repitching. July 30, 2025. https://wyeastlab.com/resource/professional-yeast-harvesting-repitching/ (accessed 2026-12-31).'],
+  ['cbbStarter', 'Carpenter, D. How to Make a Yeast Starter. <i>Craft Beer & Brewing</i>, July 11, 2017. https://www.beerandbrewing.com/how-to-make-a-yeast-starter (accessed 2027-01-01).'],
+  ['wlFaq', 'White Labs. FAQ. https://whitelabs.com/faq (accessed 2026-12-31).'],
+  ['lallemand', 'Lallemand Brewing. Rehydration Protocol. https://www.lallemandbrewing.com/docs/products/bp/BEST-PRACTICES_REHYDRATION_DIGITAL.pdf (accessed 2026-12-31).'],
+  ['wyO2', 'Wyeast. Oxygenation & Aeration. July 29, 2025. https://wyeastlab.com/resource/home-enthusiast-oxygenation-aeration/ (accessed 2026-12-31).'],
+  ['cbbO2', 'Carpenter, D. How to Inject Pure Oxygen into Wort. <i>Craft Beer & Brewing</i>, Sept 13, 2016. https://beerandbrewing.com/how-to-inject-pure-oxygen-into-wort (accessed 2026-12-31).'],
+  ['wlO2', 'Parker, N. Tips for Wort Oxygenation – The Why, What, and How. White Labs, Jan 7, 2023. https://blog.whitelabs.com/tips-for-wort-oxygenation-the-why-what-and-how (accessed 2026-12-31).'],
+  ['libre', 'LibreTexts. E1: Acid Dissociation Constants at 25 °C. https://chem.libretexts.org/Ancillary_Materials/Reference/Reference_Tables/Equilibrium_Constants/E1:_Acid_Dissociation_Constants_at_25C (accessed 2026-12-31).'],
+  ['aacc', 'Anne Arundel Community College. Acid Dissociation Constants, calculated from the <i>CRC Handbook of Chemistry and Physics</i>, 85th ed. https://ola4.aacc.edu/masherer/KaDataOnline.pdf (accessed 2027-01-01).'],
+  ['lacSpec', 'Ingredi. Lactic Acid 88 % FCC, Specification. https://ingredi.com/content/pdfs/LAC060_Lactic-Acid-88p-FCC_Specification.pdf (accessed 2026-12-31).'],
+  ['h3po4', 'University of Washington, IsoLab. Phosphoric Acid Density Table. https://isolab.ess.washington.edu/resources/H3PO4.pdf (accessed 2026-12-31).'],
+  ['wlViab', 'Hoover, J. Lab Insights: Our Data on PurePitch Next Generation Performance. White Labs, Feb 4, 2026. https://blog.whitelabs.com/lab-insights-what-our-data-shows-about-ppng-performance (accessed 2026-12-31).'],
 ];
 const REF = Object.fromEntries(REF_LIST.map(([k], i) => [k, i + 1]));
 const cite = (...ks) => `<sup>${ks.map(k => REF[k]).sort((a, b) => a - b).join(',')}</sup>`;
@@ -1580,6 +1664,7 @@ const NOM = [
   ['<i>A</i>', 'source water alkalinity (ppm as CaCO<sub>3</sub> ÷ 50.04)', 'mEq L<sup>−1</sup>'],
   ['<i>a</i>', 'grain absorption', 'gal lb<sup>−1</sup>'],
   ['AA', 'apparent attenuation', '%'],
+  ['ABV', 'alcohol by volume', '%'],
   ['<i>b</i><sub><i>i</i></sub>', 'buffering capacity of malt <i>i</i>', 'mEq kg<sup>−1</sup> pH<sup>−1</sup>'],
   ['<i>C</i><sub>T</sub>', 'total carbonate', 'mmol L<sup>−1</sup>'],
   ['<i>c</i><sub><i>k</i></sub>, <i>c</i><sub><i>k</i>,0</sub>, <i>c</i><sub><i>k</i></sub><sup>*</sup>', 'concentration of ion <i>k</i>: resulting, source, target', 'mg L<sup>−1</sup>'],
@@ -1592,7 +1677,6 @@ const NOM = [
   ['<i>g</i>(<i>x</i>)', 'cells grown per gram of extract', '10<sup>9</sup> cells g<sup>−1</sup>'],
   ['GA', 'Rager gravity adjustment', '–'],
   ['IBU', 'bitterness', 'mg L<sup>−1</sup> iso-α-acids'],
-  ['<i>k</i><sub>v</sub>', 'viability loss rate, 0.007', 'd<sup>−1</sup>'],
   ['<i>L</i><sub><i>i</i></sub>', 'color of malt <i>i</i>', '°L'],
   ['MCU', 'malt color units', '°L lb gal<sup>−1</sup>'],
   ['<i>M</i><sub><i>k</i></sub>, <i>M</i><sub><i>l</i></sub>', 'molar mass of ion <i>k</i>, of salt <i>l</i>', 'g mol<sup>−1</sup>'],
@@ -1600,6 +1684,7 @@ const NOM = [
   ['<i>m</i><sub>g</sub>', 'grist mass', 'lb'],
   ['<i>m</i><sub>h,<i>j</i></sub>', 'mass of hop addition <i>j</i>', 'g'],
   ['<i>m</i><sub>DME</sub>', 'dry malt extract in a starter step', 'g'],
+  ['<i>m</i><sub>E</sub>', 'extract in a starter step', 'g'],
   ['<i>m</i><sub>sachet</sub>', 'dry yeast sachet mass', 'g'],
   ['<i>N</i>', 'cells required', '10<sup>9</sup> cells'],
   ['<i>N</i><sub>0</sub>, <i>N</i><sub>in</sub>, Δ<i>N</i>', 'viable cells at pitch into the starter, into a step; cells grown in a step', '10<sup>9</sup> cells'],
@@ -1607,9 +1692,9 @@ const NOM = [
   ['<i>n</i><sub>a</sub>, <i>n</i><sub>lac</sub>', 'added acid; lactic acid in acidulated malt (<i>m w</i><sub>lac</sub> / 90.08 g mol<sup>−1</sup>)', 'mmol'],
   ['<i>n</i><sub>soda</sub>, <i>n</i><sub>lime</sub>', 'NaHCO<sub>3</sub> and Ca(OH)<sub>2</sub> in the mash', 'mmol'],
   ['<i>n</i><sub>sachet</sub>', 'number of dry yeast sachets', '–'],
-  ['OG, FG, SG', 'original, final, specific gravity', '–'],
-  ['<i>P</i>', 'extract', '°P'],
-  ['pH<sub>m</sub>, pH<sub>t</sub>, pH<sub>s</sub>', 'mash pH at 25 °C, target mash pH, source water pH', '–'],
+  ['OG, FG, SG, SG<sub>s</sub>', 'original, final, specific gravity; gravity of the starter wort', '–'],
+  ['<i>P</i>, <i>P</i><sub>s</sub>', 'extract of the wort, of the starter wort', '°P'],
+  ['pH<sub>m</sub>, pH<sub>t</sub>, pH<sub>s</sub>', 'mash pH of a sample at room temperature, target mash pH, source water pH', '–'],
   ['pH<sub><i>i</i></sub><sup>0</sup>', 'distilled-water mash pH of malt <i>i</i>', '–'],
   ['<i>p</i><sub><i>i</i></sub>', 'extract potential of malt <i>i</i>', 'points gal lb<sup>−1</sup>'],
   ['<i>q</i>', 'charge per mole of carbonate', 'eq mol<sup>−1</sup>'],
@@ -1619,8 +1704,7 @@ const NOM = [
   ['SRM', 'beer color', 'SRM'],
   ['<i>T</i><sub>s</sub>, <i>T</i><sub>m</sub>, <i>T</i><sub>g</sub>', 'strike water, target mash, grain temperature', '°F'],
   ['Δ<i>T</i><sub>tun</sub>', 'mash tun allowance (Equipment)', '°F'],
-  ['<i>t</i><sub>a</sub>', 'age since manufacture or harvest', 'd'],
-  ['<i>t</i><sub><i>j</i></sub>', 'boil time of hop addition <i>j</i>', 'min'],
+  ['<i>t</i><sub><i>j</i></sub>', 'boil time of hop addition <i>j</i>; first wort hops: the full boil', 'min'],
   ['<i>U</i><sub><i>j</i></sub>', 'utilization of hop addition <i>j</i>', '–'],
   ['<i>V</i><sub>f</sub>, <i>V</i><sub>f,L</sub>', 'volume into the fermenter', 'gal; L'],
   ['<i>V</i><sub>k</sub>, <i>V</i><sub>d</sub>', 'kettle loss, mash tun dead space', 'gal'],
@@ -1638,25 +1722,66 @@ const NOM = [
   ['<i>η</i>', 'brewhouse efficiency', '–'],
   ['<i>θ</i>, <i>θ</i><sub>q</sub>', 'mash thickness', 'gal lb<sup>−1</sup>; qt lb<sup>−1</sup>'],
   ['<i>ν</i><sub><i>kl</i></sub>', 'moles of ion <i>k</i> per mole of salt <i>l</i>', 'mol mol<sup>−1</sup>'],
-  ['<i>ϕ</i>, <i>ϕ</i><sub>h</sub>', 'viability at pitch; viability at harvest', '–'],
+  ['<i>ϕ</i>', 'measured viability; 1 for a liquid yeast pack without a measurement', '–'],
   ['<i>φ</i><sub><i>kl</i></sub>', 'mass of ion <i>k</i> per gram of salt <i>l</i>', 'mg g<sup>−1</sup>'],
 ];
 
 const ASSUMPTIONS = [
-  `Mash pH refers to a sample cooled to 25 °C. Temperature effects on dissociation constants are neglected.`,
-  `The mash is closed to CO<sub>2</sub> exchange. Carbonate constants: p<i>K</i><sub>1</sub> = 6.35, p<i>K</i><sub>2</sub> = 10.33 at 25 °C.${cite('crc')}`,
-  `Each malt buffers linearly about its distilled-water mash pH (eq ${eqNo('zmalt')}). Default pH<sub><i>i</i></sub><sup>0</sup> and <i>b</i><sub><i>i</i></sub> are color-based estimates without a traced source for their coefficients. Published pH<sub><i>i</i></sub><sup>0</sup> values differ from them by up to about 0.4, most for Munich, melanoidin and some caramel malts;${cite('troesterPH', 'riffe')} measured values replace them.`,
-  `Ca<sup>2+</sup> and Mg<sup>2+</sup> act through the empirical Kolbach factors 3.5 and 7 (eq ${eqNo('zsalt')}).${cite('kolbach', 'delange')}`,
-  `Acid dissociation: lactic acid p<i>K</i><sub>a</sub> 3.86; phosphoric acid p<i>K</i><sub>a</sub> 2.15, 7.20, 12.35. Tabulated values differ by at most 0.03.${cite('crc')}`,
-  `Ion concentrations from salts assume complete dissolution in the total water (eq ${eqNo('ion')}).`,
+  `Mash pH refers to a sample cooled to room temperature. Temperature effects on dissociation constants are neglected.`,
+  `The mash is closed to CO<sub>2</sub> exchange. Carbonate constants: p<i>K</i><sub>1</sub> = 6.35, p<i>K</i><sub>2</sub> = 10.33 at 25 °C.${cite('libre')}`,
+  `Each malt buffers linearly about its distilled-water mash pH (eq ${eqNo('zmalt')}). Default pH<sub><i>i</i></sub><sup>0</sup> and <i>b</i><sub><i>i</i></sub> are the group means of Riffe and Spencer (Tables III–VI).${cite('riffe')} The authors normalized <i>b</i><sub><i>i</i></sub> to one titration method and do not expect it to match a typical mash, so a measured mash pH ranks above the prediction. Troester reports lower pH<sub><i>i</i></sub><sup>0</sup> for Munich malt (5.30 to 5.54).${cite('troesterPH')} Caramel malts take the group nearest in color. Acidulated malt is assumed to behave like Pilsner malt apart from its lactic acid.`,
+  `Ca<sup>2+</sup> and Mg<sup>2+</sup> act through Kolbach’s factors 3.5 and 7 (eq ${eqNo('zsalt')}), as given by deLange.${cite('delange')} The calcium factor is disputed: Troester found 2.8 for Pilsner malt.${cite('troesterPH')}`,
+  `Acid dissociation at 25 °C: lactic acid p<i>K</i><sub>a</sub> 3.86;${cite('aacc')} phosphoric acid p<i>K</i><sub>a</sub> 2.16, 7.21, 12.32.${cite('libre')} Acid strengths: lactic acid 88 %, 1.206 g mL<sup>−1</sup>;${cite('lacSpec')} phosphoric acid 10 %, 1.053, and 85 %, 1.685 g mL<sup>−1</sup>.${cite('h3po4')}`,
+  `Ion concentrations from salts assume complete dissolution in the total water (eq ${eqNo('ion')}). RO and DI water are taken as free of ions.`,
   `Gravity and volume relations (eqs ${eqNo('vpost')}–${eqNo('srm')}, ${eqNo('eff')}, ${eqNo('boil')}) use US customary units internally; stored values are SI and converted for display.`,
-  `Grain heat capacity is taken as 0.2 qt of water per lb of grain (eq ${eqNo('strike')}), equivalent to the mass-ratio form 0.4/<i>R</i>.${cite('palmerHTB')}`,
-  `Eq ${eqNo('ragU')} is a continuous fit to Rager’s tabulated utilization,${cite('rager')} as given in the Hops FAQ, which does not name the author of the fit.${cite('hopsFaq')} Whirlpool and dry-hop additions contribute no IBU; first-wort additions count as the full boil.`,
-  `Eq ${eqNo('plato')} is an empirical cubic fit, described as based on ASBC data for 0–20 °P with SG at 20 °C/20 °C;${cite('dunweber')} its primary source has not been traced.`,
-  `Pitch rates: 0.35 (manufacturer minimum, fresh ale yeast), 0.75 (ale), 1.0 (ale, OG ≥ 1.060), 1.5 (lager), 2.0 (lager, OG ≥ 1.060) × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>.${cite('whiteZ', 'bfPitch')}`,
-  `Liquid yeast: 100 × 10<sup>9</sup> cells per pack at manufacture, viability falling linearly by 0.7 % per day.${cite('bfPitch')} Dry yeast: 10 × 10<sup>9</sup> cells g<sup>−1</sup>, dose range from the producer’s data sheet. Slurry: 1 × 10<sup>9</sup> cells mL<sup>−1</sup> unless entered.`,
-  `Starter growth on a stir plate and without agitation follows Troester;${cite('troesterGrow')} the shaken value 0.62 and the factor 2.727 g of dry malt extract per gravity point per liter (eq ${eqNo('dme')}) are from BrewUnited.${cite('brewUnited')} Growth is applied per gram of dry malt extract, where Troester uses grams of extract, so growth reads about 5 % high; results carry about ±15 %. Step times of 24 h (stir plate), 36 h (shaken) and 48 h (no agitation) are working estimates without a traced source.`,
-  `Style water ranges are flavor heuristics, not derivations.${cite('palmerWater')}`,
+  `Grain heat capacity is taken as 0.2 qt of water per lb of grain (eq ${eqNo('strike')}).${cite('palmerStrike')}`,
+  `Eq ${eqNo('ragU')} is a continuous fit to Rager’s tabulated utilization, as given in the Hops FAQ, which does not name the author of the fit.${cite('hopsFaq')} Bitterness from whirlpool and dry hops is not calculated.`,
+  `Eq ${eqNo('plato')} is an empirical cubic fit, and eq ${eqNo('abv')} uses the customary factor 131.25; the primary source of both has not been traced.`,
+  `Liquid yeast counts as 100 % viable unless a measured viability is entered; loss with age is not included. White Labs measured no loss over 28 days (one strain)${cite('wlViab')} and states a shelf life of 5 to 7 months;${cite('wlFaq')} a notice appears after 5 months.`,
+  `Cells of dry yeast are the producer’s stated minimum per gram, so counts are lower limits. Starter growth carries the uncertainty of Troester’s data; the value without agitation is his rough estimate.${cite('troesterGrow')}`,
+  `Glass colors follow a commonly posted SRM table. They are an illustration, without a standard behind them.`,
+];
+
+// Default values and their sources (Method, section 8).
+const MALT_REFS = ['best', 'weyPale', 'weyVienna', 'weyMunich', 'weyCara', 'weyCarafa', 'weyProducts', 'briess60', 'palmer18'];
+const DEFAULTS = () => [
+  ['Efficiency; kettle loss; boil-off', '70 %; 0.5 gal; 1.05 gal h<sup>−1</sup>', cite('bcs')],
+  ['Grain absorption', '0.125 gal lb<sup>−1</sup>', cite('palmer17')],
+  ['Mash thickness; time', '1.5 qt lb<sup>−1</sup>; 60 min', cite('palmerStrike')],
+  ['Mash temperature; first pH reading', '152 °F; about 10 min', cite('allGrain')],
+  ['Sparge water; rest', '170 °F; 15 min', cite('palmer17')],
+  ['Malt color and extract', 'Malt library', cite(...MALT_REFS)],
+  ['Malt pH and buffering', 'Malt library', cite('riffe')],
+  ['Acidulated malt', '3 % lactic acid (maltster: 1–2 %)', cite('troesterPH', 'weyAcid')],
+  ['Liquid yeast', '150 × 10<sup>9</sup> cells per pack (White Labs), 100 × 10<sup>9</sup> (Wyeast)', cite('wlPack', 'wyStarter')],
+  ['Strain data', 'attenuation, temperature, dose, cells per gram, rehydration', cite('s04', 'us05', 'w34', 'wy1007', 'wy1728', 'wlp004', 'wlp036')],
+  ['Slurry', '1.2 × 10<sup>9</sup> cells mL<sup>−1</sup>; use within 2 weeks', cite('wySlurry')],
+  ['Starter', '1.037; 24 h on the stir plate', cite('wlStarter')],
+  ['', 'boil 20 min; grow at 21 °C', cite('wyStarter')],
+  ['', 'refrigerate 24 h or more', cite('cbbStarter')],
+  ['Pack out of the refrigerator', '2–6 h before use', cite('wlFaq')],
+  ['Rehydration', '10 × the yeast mass of water, 15–30 min', cite('s04')],
+  ['', 'pitch without delay, within 10 °C of the wort', cite('lallemand')],
+  ['Oxygen', '60 s for 12 ppm; shaking 8 ppm', cite('wyO2')],
+  ['', '0.5 µm stone; 1 ppm per °P', cite('cbbO2', 'wlO2')],
+];
+// Choices made for the app, without a literature source.
+const APP_SETTINGS = [
+  'First wort hops: full boil time. Starter step without agitation: 48 h. Grain displacement in the mash tun: 0.67 L kg<sup>−1</sup> (capacity check only). Cooling shrinkage: 4 %, the volume change of water from 100 to 20 °C.',
+  'Ale pitch rate 1.0 from OG 1.060.',
+  'Match between a style name and a water target row; examples in the target table.',
+  'Target for pale German lagers, built from Palmer’s written limits.',
+  'Target mash pH: middle of the published range for the beer color.',
+  'Ion agreement with the target: within 5 mg L<sup>−1</sup> or 10 %, whichever is larger.',
+  'Salt fit: deviations are weighted by the target, with a floor of 10 mg L<sup>−1</sup>.',
+  'Acid: 75 % in the strike water, 25 % held back for the trim.',
+  'Mash pH agreement: 0.03 for the trim, 0.05 for the plan and the first reading, 0.08 at the end of the mash.',
+  'Review agreement: volumes within 0.5 L, gravities within 0.003.',
+  'Boil-over warning above 85 % of the kettle volume.',
+  'Cells pitched count as enough from 95 % of the cells required.',
+  'Attenuation counts as normal up to 2 points outside the producer’s range.',
+  'Starter volumes are planned in steps of 0.5 L; grain purchases are rounded up to 0.25 lb or 0.1 kg.',
+  'Default batch size (5 gal) and boil time (60 min): start values, set on Equipment.',
 ];
 
 V.method = {
@@ -1665,11 +1790,11 @@ V.method = {
     return `<div class="head"><div><h1>Method and equations</h1><p class="soft" style="margin:6px 0 0">Models, assumptions and sources behind every calculated value. Equation numbers match the sections on the Water and Yeast pages.</p></div></div>
     <div class="paper">
     <section class="card"><h2>1. Volumes and gravity</h2>
-      <p>Water volumes follow from the volume into the fermenter, the losses and the boil-off; original gravity from the extract potential of the grist and the brewhouse efficiency;${cite('palmerHTB')} color from malt color units by Morey’s power law.${cite('morey')}</p>
+      <p>Water volumes follow from the volume into the fermenter, the losses and the boil-off; original gravity from the extract potential of the grist and the brewhouse efficiency;${cite('palmer18')} color from malt color units by Morey’s power law.${cite('morey')}</p>
       ${eqs('vpost', 'vpre', 'vtot', 'og', 'srm')}
     </section>
     <section class="card"><h2>2. Bitterness</h2>
-      <p>The app reports Tinseth (eqs ${eqNo('tin')}, ${eqNo('tinU')}).${cite('tinseth')} Rager (eqs ${eqNo('rag')}, ${eqNo('ragU')})${cite('rager')} reads lower than Tinseth at boil times of about 10 to 20 min and higher from about 40 min, by about a third at 60 min and gravity 1.050; it is shown for comparison with older recipes.</p>
+      <p>The app reports Tinseth (eqs ${eqNo('tin')}, ${eqNo('tinU')}).${cite('tinseth')} Rager (eqs ${eqNo('rag')}, ${eqNo('ragU')})${cite('hopsFaq')} reads lower than Tinseth at boil times of about 10 to 20 min and higher from about 40 min, by about a third at 60 min and gravity 1.050; it is shown for comparison with older recipes. First wort hops count as the full boil.</p>
       ${eqs('tin', 'tinU', 'rag', 'ragU')}
     </section>
     <section class="card"><h2>3. Mash pH: proton balance</h2>
@@ -1685,19 +1810,27 @@ V.method = {
       <div class="scroll"><table><thead><tr><th>Salt</th><th>φ [mg g<sup>−1</sup>]</th></tr></thead><tbody>${C.SALTS.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="num">${Object.entries(s.phi).map(([k, v]) => `${IONLAB[k] || 'OH⁻'} ${r(v, 0)}`).join(', ')}</td></tr>`).join('')}</tbody></table></div>
     </section>
     <section class="card"><h2>5. Strike water and calibration</h2>
-      <p>Strike temperature from a heat balance on grain and water (eq ${eqNo('strike')}).${cite('palmerHTB')} The Review page back-calculates efficiency, boil-off and kettle loss from measured volumes and gravity (eqs ${eqNo('eff')}, ${eqNo('boil')}); if the post-boil volume is missing, efficiency uses <i>V</i><sub>f</sub> + <i>V</i><sub>k</sub> from Equipment.</p>
+      <p>Strike temperature from a heat balance on grain and water (eq ${eqNo('strike')}).${cite('palmerStrike')} The Review page back-calculates efficiency, boil-off and kettle loss from measured volumes and gravity (eqs ${eqNo('eff')}, ${eqNo('boil')}); if the post-boil volume is missing, efficiency uses <i>V</i><sub>f</sub> + <i>V</i><sub>k</sub> from Equipment.</p>
       ${eqs('strike', 'eff', 'boil')}
     </section>
     <section class="card"><h2>6. Yeast</h2>
-      <p>Cells required from pitch rate, volume and extract (eqs ${eqNo('cells')}, ${eqNo('plato')});${cite('whiteZ')} viable cells from age (eq ${eqNo('viab')});${cite('bfPitch')} starter growth per gram of extract (eqs ${eqNo('dme')}–${eqNo('gx')});${cite('troesterGrow', 'brewUnited')} dry yeast sachets from the minimum dose (eq ${eqNo('dry')}); apparent attenuation (eq ${eqNo('aa')}).</p>
-      ${eqs('cells', 'plato', 'viab', 'dme', 'grow', 'gx', 'dry', 'aa')}
+      <p>Cells required from pitch rate, volume and extract (eqs ${eqNo('cells')}, ${eqNo('plato')}). Pitch rates in 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>: 0.75 (ale; White Labs’ 7.5 × 10<sup>6</sup> cells mL<sup>−1</sup> at 10 °P),${cite('wlPack')} 1.0 (ale, OG ≥ 1.060), 1.5 (lager) and 2.0 (lager, OG ≥ 1.060; White Labs: above 15 °P).${cite('wlLager')} Viable cells (eq ${eqNo('viab')}); dry malt extract for a starter (eq ${eqNo('dme')});${cite('wlStarter')} growth per gram of extract (eqs ${eqNo('mext')}–${eqNo('gx')});${cite('troesterGrow')} dry yeast sachets from the producer’s minimum dose (eq ${eqNo('dry')});${cite('s04', 'us05', 'w34')} apparent attenuation and alcohol (eqs ${eqNo('aa')}, ${eqNo('abv')}).</p>
+      ${eqs('cells', 'plato', 'viab', 'dme', 'mext', 'grow', 'gx', 'dry', 'aa', 'abv')}
     </section>
-    <section class="card"><h2>7. Style water guidance</h2>
-      <p>Ranges per style family for the finished brewing water (mash plus sparge), shown as shaded bands behind the resulting-water bars.${cite('palmerWater')} Sulfate accentuates dry, firm hop bitterness; chloride accentuates malt body and roundness; Ca<sup>2+</sup> of about 50 mg L<sup>−1</sup> or more supports mash enzymes, clarity, oxalate removal and flocculation. "Use these targets" sets mid-range values that satisfy the SO<sub>4</sub><sup>2−</sup>:Cl<sup>−</sup> range, with Mg<sup>2+</sup> 5 and Na<sup>+</sup> 10 mg L<sup>−1</sup>.</p>
-      <div class="scroll"><table class="style"><thead><tr><th>Family</th><th>Examples</th><th class="n">Ca²⁺</th><th class="n">Cl⁻</th><th class="n">SO₄²⁻</th><th class="n">SO₄²⁻:Cl⁻</th><th class="n">Mash pH</th></tr></thead><tbody>
-      ${Styles.FAMILIES.map(f => `<tr><td>${esc(f.name)}</td><td class="soft">${esc(f.examples)}</td>${['Ca', 'Cl', 'SO4'].map(k => `<td class="n num">${f.r[k][0]}–${f.r[k][1]}</td>`).join('')}<td class="n num">${f.r.ratio[0]}–${f.r.ratio[1]}</td><td class="n num">${f.r.pH[0].toFixed(1)}–${f.r.pH[1].toFixed(1)}</td></tr>`).join('')}
+    <section class="card"><h2>7. Water targets</h2>
+      <p>Ion targets for the whole brewing water (mash plus sparge) are the rows of Palmer’s table of salt additions to RO water by beer color and balance (slide 59).${cite('palmerBoot')} Sulfate favors a dry, hoppy balance, chloride a full, malty one. Palmer’s amber and dark rows also add baking soda (0.5 and 1 g gal<sup>−1</sup>); the app sizes alkali from the mash pH prediction instead. Mash pH ranges by beer color: Palmer (slide 27).${cite('palmerPH')}</p>
+      <p>The table has no row for pale German lagers. Their target was built for the app: SO<sub>4</sub><sup>2−</sup> 50 mg L<sup>−1</sup>, Palmer’s upper limit for these beers (slide 30); Cl<sup>−</sup> 50 mg L<sup>−1</sup>, the low end of his recommended range (slide 31); and the Ca<sup>2+</sup> that gypsum and calcium chloride bring with them. Which style belongs to which row is also the app’s choice.</p>
+      <div class="scroll"><table class="style"><thead><tr><th>Target</th><th>Examples (app)</th><th class="n">Ca²⁺</th><th class="n">Cl⁻</th><th class="n">SO₄²⁻</th><th class="n">SO₄²⁻:Cl⁻</th><th class="n">Mash pH</th></tr></thead><tbody>
+      ${Styles.FAMILIES.map(f => `<tr><td>${esc(f.name)}${f.bal === 'lager' ? ' <span class="soft">(app)</span>' : ''}</td><td class="soft">${esc(f.examples)}</td>${['Ca', 'Cl', 'SO4'].map(k => `<td class="n num">${f.t[k]}</td>`).join('')}<td class="n num">${r(f.t.SO4 / f.t.Cl, 1)}</td><td class="n num">${f.pH[0].toFixed(1)}–${f.pH[1].toFixed(1)}</td></tr>`).join('')}
       </tbody></table></div>
-      <p class="soft">Ions in mg L<sup>−1</sup>, ratio by mass, pH of a cooled mash sample. All families: Mg<sup>2+</sup> ${Styles.CAPS.Mg[0]}–${Styles.CAPS.Mg[1]} mg L<sup>−1</sup>, Na<sup>+</sup> ${Styles.CAPS.Na[0]}–${Styles.CAPS.Na[1]} mg L<sup>−1</sup>.</p>
+      <p class="soft">Ions in mg L<sup>−1</sup>, ratio by mass. Limits for all targets: Mg<sup>2+</sup> up to ${Styles.CAPS.Mg[1]} (slide 28), Na<sup>+</sup> up to ${Styles.CAPS.Na[1]} mg L<sup>−1</sup> (slide 32).${cite('palmerBoot')}</p>
+    </section>
+    <section class="card"><h2>8. Default values</h2>
+      <p>Start values; an entry or a measurement replaces them. Dead space and flask volume have no default and are measured.</p>
+      <details><summary>Show values and sources</summary><div class="scroll"><table><thead><tr><th>Quantity</th><th>Default</th><th>Ref</th></tr></thead><tbody>${DEFAULTS().map(([q, v, c]) => `<tr><td>${q}</td><td>${v}</td><td>${c}</td></tr>`).join('')}</tbody></table></div></details>
+      <h3 style="margin-top:14px">App settings</h3>
+      <p>Choices made for the app, not published values.</p>
+      <details><summary>Show app settings</summary><ol class="assume">${APP_SETTINGS.map(a => `<li>${a}</li>`).join('')}</ol></details>
     </section>
     <section class="card"><h2>Assumptions</h2><ol class="assume">${ASSUMPTIONS.map(a => `<li>${a}</li>`).join('')}</ol></section>
     <section class="card"><h2>Nomenclature</h2><div class="scroll"><table class="nomt"><thead><tr><th>Symbol</th><th>Definition</th><th>Unit</th></tr></thead><tbody>${nomRows}</tbody></table></div></section>

@@ -48,18 +48,20 @@ test('calibration recovers the equipment that generated a batch', () => {
   near(cal.kettleLossL, 2.5, 1e-9, 'kettle loss');
 });
 
-test('style families: ranges ordered, targets inside ranges, style names mapped', () => {
+test("water targets: Palmer's rows follow from his salt additions; style names mapped", () => {
+  const rows = { hoppy: { gyp: 1, cacl: 0.5 }, balanced: { gyp: 0.75, cacl: 0.75 }, malty: { gyp: 0.5, cacl: 1 } }; // g/gal
   for (const f of S.FAMILIES) {
-    for (const k of ['Ca', 'Cl', 'SO4', 'ratio', 'pH']) assert.ok(f.r[k][0] < f.r[k][1], `${f.id} ${k}`);
-    for (const k of ['Ca', 'Cl', 'SO4', 'ratio', 'pH']) assert.ok(f.why[k], `${f.id} reason ${k}`);
     const t = S.targets(f);
-    for (const k of ['Ca', 'Cl', 'SO4']) assert.ok(t[k] >= f.r[k][0] && t[k] <= f.r[k][1], `${f.id} target ${k}`);
-    const ratio = t.SO4 / t.Cl;
-    assert.ok(ratio >= f.r.ratio[0] - 0.05 && ratio <= f.r.ratio[1] + 0.05, `${f.id} ratio ${ratio}`);
+    if (rows[f.bal]) { const p = C.profile({}, rows[f.bal], C.L_GAL); for (const k of ['Ca', 'Cl', 'SO4']) near(t[k], p[k], 1, `${f.id} ${k}`); }
+    near(t.Ca, 40.078 * (t.SO4 / 96.06 + t.Cl / 70.906), 1.5, `${f.id}: Ca balances SO₄ and Cl`);
+    assert.ok(f.pH[0] < f.pH[1]);
   }
-  assert.strictEqual(S.guess('Düsseldorf Altbier'), 'amberBitter');
-  assert.strictEqual(S.guess('Dry Irish Stout'), 'darkRoast');
+  for (const c of ['pale', 'amber', 'dark']) for (const q of ['hoppy', 'balanced', 'malty']) assert.ok(S.FAMILIES.some(f => f.color === c && f.bal === q), `${c} ${q}`);
+  assert.strictEqual(S.guess('Düsseldorf Altbier'), 'amberHoppy');
+  assert.strictEqual(S.guess('Dry Irish Stout'), 'darkBal');
   assert.strictEqual(S.guess('Munich Dunkel'), 'darkMalty');
   assert.strictEqual(S.guess('American Pale Ale'), 'paleHoppy');
+  assert.strictEqual(S.guess('German Pils'), 'paleLager');
   assert.strictEqual(S.guess(''), '');
+  assert.strictEqual(S.byId('amberBitter').id, 'amberHoppy', 'family names before 1.15');
 });

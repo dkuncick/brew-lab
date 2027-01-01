@@ -79,7 +79,7 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   }
   const A = await device('PC'), B = await device('phone');
   const names = p => p.evaluate(() => Object.values(JSON.parse(JSON.stringify(Store.keys().filter(k => k.startsWith('batch:')).map(k => Store.get(k).name)))));
-  await A.goto(BASE + '#batches'); await A.click('text=Load example Altbier'); await A.waitForTimeout(600);
+  await A.goto(BASE + '#batches'); await A.click('[data-act="newBatch"]'); await A.waitForTimeout(300); await A.fill('#f-b-name', 'Altbier (example)'); await A.waitForTimeout(600);
   await A.goto(BASE + '#settings'); await A.click('#safetyCard button.pri'); await A.waitForTimeout(800);
   console.log('Drive files after A connect:', Object.values(files).map(f => `${f.name}${f.trashed ? ' (trashed)' : ''}`));
   console.log('A label:', await A.textContent('#sync'), 'toast:', await A.textContent('#toast'));
@@ -136,12 +136,12 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   console.log('Drive:', Object.values(files).map(f => `${f.name}${f.trashed ? ' (trashed)' : ''}`));
   const csv = Object.values(files).find(f => f.name.endsWith('.csv') && !f.trashed); console.log('csv:', csv?.content);
   // Case seen in use: one existing Brew lab folder (found by its tag), a batch uploaded minutes earlier
-  // that tag search does not return yet, and a wiped device that loads the example and then connects.
+  // that tag search does not return yet, and a wiped device that starts a batch and then connects.
   await A.evaluate(() => location.hash = 'batches'); await A.click('text=New batch'); await A.waitForTimeout(300);
   await A.fill('#f-b-name', 'Düsseldorf Alt No. 1'); await A.waitForTimeout(500); await syncNow(A); await A.waitForTimeout(800);
   const alt = Object.values(files).find(f => f.name.includes('Düsseldorf Alt No. 1') && f.name.endsWith('.json')); LAGGING.add(alt.id);
   const W = await device('wiped Chrome');
-  await W.goto(BASE + '#batches'); await W.click('text=Load example Altbier'); await W.waitForTimeout(600);
+  await W.goto(BASE + '#batches'); await W.click('[data-act="newBatch"]'); await W.waitForTimeout(300); await W.fill('#f-b-name', 'Altbier (example)'); await W.waitForTimeout(600);
   await syncNow(W); await W.waitForTimeout(1200);
   const wn = await names(W); console.log('W batches after connect:', wn);
   const roots0 = Object.values(files).filter(f => f.name === 'Brew lab' && !f.trashed).length;

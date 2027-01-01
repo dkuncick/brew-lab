@@ -28,7 +28,8 @@
   ];
   const acidById = id => ACIDS.find(a => a.id === id) || ACIDS[0];
 
-  const pK = { c1: 6.35, c2: 10.33, lac: 3.86, p1: 2.15, p2: 7.20, p3: 12.35 };
+  // 25 °C, from the CRC Handbook tables as reproduced by LibreTexts (carbonic, phosphoric) and Anne Arundel Community College (lactic, Ka 1.4e-4)
+  const pK = { c1: 6.35, c2: 10.33, lac: 3.86, p1: 2.16, p2: 7.21, p3: 12.32 };
 
   // Carbonate: fractions and charge per mole of total carbonate
   function carb(pH) {
@@ -56,16 +57,30 @@
     return Math.max(0, (alk - oh + h) / (-c.q));
   }
 
-  // ---- Malt defaults by type and color (estimates; replace with measurements) ----
-  // kind: base | crystal | roast | acid | adjunct
-  function estimateMalt(kind, L) {
-    L = +L || 0;
-    if (kind === 'crystal') return { pHDI: +(5.22 - 0.00504 * L).toFixed(2), b: Math.round(55 + 0.05 * L) };
-    if (kind === 'roast') return { pHDI: 4.70, b: 45 };
-    if (kind === 'adjunct') return { pHDI: 6.00, b: 15 };
-    if (kind === 'acid') return { pHDI: 5.75, b: 40 };
-    return { pHDI: +Math.max(5.3, 5.78 - 0.024 * (L - 1.6)).toFixed(2), b: Math.round(38 + 1.2 * L) };
-  }
+  // ---- Published distilled-water pH and buffering by malt group ----
+  // Group means from Riffe & Spencer (2018), b in mEq/(kg·pH). Acidulated malt is not in that data set:
+  // it takes the Pilsner values, and its lactic acid is counted separately. A measured value replaces them.
+  const MALT_GROUPS = [
+    { id: 'pils', name: 'Pilsner, 2-row', pHDI: 5.76, b: 45.5 },
+    { id: 'vienna', name: 'Pale ale, Vienna', pHDI: 5.69, b: 52.3 },
+    { id: 'munich', name: 'Munich', pHDI: 5.57, b: 53.7 },
+    { id: 'wheat', name: 'Wheat malt', pHDI: 5.97, b: 34.8 },
+    { id: 'aromatic', name: 'Aromatic', pHDI: 5.39, b: 55.1 },
+    { id: 'biscuit', name: 'Biscuit, amber', pHDI: 5.14, b: 39.1 },
+    { id: 'melanoidin', name: 'Melanoidin, honey', pHDI: 4.94, b: 62.6 },
+    { id: 'c10', name: 'Caramel 10 °L', pHDI: 5.26, b: 49.3 },
+    { id: 'c20', name: 'Caramel 20 °L', pHDI: 5.15, b: 54.5 },
+    { id: 'c40', name: 'Caramel 40 °L', pHDI: 4.89, b: 65.0 },
+    { id: 'c60', name: 'Caramel 60 °L', pHDI: 4.81, b: 68.3 },
+    { id: 'c80', name: 'Caramel 80 °L', pHDI: 4.74, b: 74.0 },
+    { id: 'c120', name: 'Caramel 120 °L', pHDI: 4.68, b: 77.0 },
+    { id: 'c140', name: 'Caramel 140 °L', pHDI: 4.48, b: 89.1 },
+    { id: 'roast', name: 'Dark roasted malt', pHDI: 4.64, b: 68.7 },
+    { id: 'rbarley', name: 'Roasted barley', pHDI: 4.69, b: 66.0 },
+  ];
+  const groupById = id => MALT_GROUPS.find(x => x.id === id) || null;
+  // pH and buffering of one malt are usable only when both are entered.
+  const maltKnown = gr => +gr.pHDI > 0 && +gr.b > 0;
 
   // ---- Water profile from source + salts ----
   // salts: {id: grams}, V: L. Returns mg/L of Ca Mg Na Cl SO4 HCO3, plus OH mmol.
@@ -106,6 +121,7 @@
     const res = {}; for (const s of SALTS) res[s.id] = 0;
     if (!ids.length || !(V > 0)) return res;
     const rows = IONS.filter(k => target[k] !== '' && target[k] != null && !isNaN(+target[k]));
+    if (!rows.length) return res;
     const w = rows.map(k => 1 / Math.max(+target[k], 10));
     const Afull = rows.map((k, i) => ids.map(id => (saltById(id).phi[k] || 0) / V * w[i]));
     const bfull = rows.map((k, i) => ((+target[k]) - (+source[k] || 0)) * w[i]);
@@ -159,10 +175,10 @@
     const srm = v.postCold > 0 ? 1.4922 * (mcu / (v.postCold / L_GAL)) ** 0.6859 : 0;
     return { og, pre, srm };
   }
-  // SRM to sRGB (approximation of the standard color chart)
+  // SRM to sRGB for the glass picture: a commonly posted web table, an illustration without a standard behind it
   function srmColor(srm) {
     const s = Math.max(1, Math.min(40, srm || 1));
-    const stops = [[1, [255, 230, 153]], [2, [255, 216, 120]], [3, [255, 202, 90]], [4, [255, 191, 66]], [6, [251, 177, 35]], [8, [248, 166, 0]], [10, [229, 133, 0]], [13, [207, 105, 0]], [17, [176, 75, 0]], [20, [152, 56, 0]], [24, [120, 32, 0]], [29, [93, 19, 0]], [35, [74, 12, 0]], [40, [54, 8, 0]]];
+    const stops = [[1, [255, 230, 153]], [2, [255, 216, 120]], [3, [255, 202, 90]], [4, [255, 191, 66]], [5, [251, 177, 35]], [6, [248, 166, 0]], [9, [229, 133, 0]], [12, [207, 105, 0]], [17, [176, 75, 0]], [20, [152, 56, 0]], [24, [120, 32, 0]], [29, [93, 19, 0]], [35, [74, 12, 0]], [40, [54, 8, 0]]];
     let i = 0; while (i < stops.length - 2 && s > stops[i + 1][0]) i++;
     const [a, ca] = stops[i], [b, cb] = stops[i + 1], t = (s - a) / (b - a);
     const c = ca.map((x, j) => Math.round(x + (cb[j] - x) * t));
@@ -213,6 +229,7 @@
   // hops: [{alpha %, g, use, min}], volL: post-boil volume [L], sgBoil: boil gravity, boilMin: boil length.
   // Tinseth: IBU = Σ U·α·m·1000/V, U = 1.65·0.000125^(G−1) · (1 − e^(−0.04 t)) / 4.15
   // Rager:   IBU = Σ U·α·m·1000/(V·(1 + GA)), U = 0.1811 + 0.1386·tanh((t − 31.32)/18.27), GA = max(0, (G − 1.050)/0.2)
+  // First wort hops count for the full boil time (app setting). Whirlpool and dry hops are not calculated.
   function hopTime(h, boilMin) { if (h.use === 'Dry hop' || h.use === 'Whirlpool') return 0; return h.use === 'First wort' ? boilMin : Math.min(+h.min || 0, boilMin); }
   function ibu(hops, volL, sgBoil, boilMin) {
     const rows = [];
@@ -223,7 +240,7 @@
       const uR = t > 0 ? Math.max(0, 0.1811 + 0.1386 * Math.tanh((t - 31.32) / 18.27)) : 0;
       const ga = Math.max(0, (sgBoil - 1.050) / 0.2);
       const iT = volL > 0 ? uT * a * m * 1000 / volL : 0, iR = volL > 0 ? uR * a * m * 1000 / (volL * (1 + ga)) : 0;
-      rows.push({ t, uT, uR, tinseth: iT, rager: iR }); tin += iT; rag += iR;
+      rows.push({ t, calc: h.use !== 'Dry hop' && h.use !== 'Whirlpool', uT, uR, tinseth: iT, rager: iR }); tin += iT; rag += iR;
     }
     return { rows, tinseth: tin, rager: rag };
   }
@@ -232,7 +249,7 @@
   // T_s = (0.2 / r)·(T_m − T_g) + T_m in °F with r in qt/lb; returned in °C. adjC: mash tun allowance [°C].
   function strikeTemp(mashC, grainC, ratioLpkg, adjC = 0) {
     const F = c => c * 9 / 5 + 32, r = ratioLpkg / (0.946353 / 0.453592); // L/kg → qt/lb
-    if (!(r > 0)) return NaN;
+    if (!(r > 0) || !isFinite(mashC) || !isFinite(grainC)) return NaN;
     const tf = (0.2 / r) * (F(mashC) - F(grainC)) + F(mashC);
     return (tf - 32) * 5 / 9 + (adjC || 0);
   }
@@ -249,5 +266,5 @@
     return out;
   }
 
-  g.Chem = { M, IONS, CHARGE, SALTS, saltById, ACIDS, acidById, pK, carb, acidFrac, totalCarbonate, estimateMalt, profile, residualAlk, solveSalts, volumes, gravity, srmColor, terms, predictPH, beta, doseFor, ibu, strikeTemp, calibrate, KG_LB, L_GAL };
+  g.Chem = { M, IONS, CHARGE, SALTS, saltById, ACIDS, acidById, pK, carb, acidFrac, totalCarbonate, MALT_GROUPS, groupById, maltKnown, profile, residualAlk, solveSalts, volumes, gravity, srmColor, terms, predictPH, beta, doseFor, ibu, strikeTemp, calibrate, KG_LB, L_GAL };
 })(typeof window !== 'undefined' ? window : globalThis);

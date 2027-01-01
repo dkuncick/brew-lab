@@ -134,9 +134,10 @@ One owner per input. Elsewhere the value is shown read-only with a link to its o
 | Style, grain bill, hops, batch size | Recipe | Water, Yeast, Shopping list, Brew sheet |
 | Yeast strain, laboratory, form, type | Recipe | Yeast ("Pack in hand"), Brew sheet |
 | OG (planned) | Recipe | Yeast |
-| Lot, manufacture date, harvest date | Yeast (Pack in hand, slurry card) | Viability and cell counts on Yeast |
+| Lot, pack date, harvest date | Yeast (Pack in hand, slurry card) | Viability and cell counts on Yeast |
 | Pitch temperature (actual) | Brew day, Pitch step | Fermentation (with target) |
-| Pitch temperature (target) | Derived from the strain range | Brew day Chill and Pitch steps, Fermentation |
+| Fermentation temperature | Yeast | Fermentation |
+| Pitch temperature (target) | Derived from the fermentation temperature and the strain range | Yeast, Brew day Chill and Pitch steps, Fermentation |
 | Equipment values | Equipment | Volumes and temperatures on Recipe, Water and Brew day |
 
 ## 7. Wording

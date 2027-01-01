@@ -8,25 +8,48 @@ const V5 = 5 * 3.78541;
 
 test('°P from SG', () => { near(Y.plato(1.060), 14.74, 0.02, 'P(1.060)'); near(Y.plato(1.040), 10.0, 0.05, 'P(1.040)'); });
 
-test('S-04 extract stout, OG 1.060, 5 gal: cells and sachets', () => {
-  assert.strictEqual(Y.suggestRate('ale', 1.060), 'aleHG');
-  near(Y.cellsNeeded(1.0, V5, 1.060), 279, 1, 'cells needed [B]');
+test('pitch rates: 0.75 ale, 1.5 lager, steps only at the White Labs limits', () => {
+  assert.strictEqual(Y.suggestRate('ale', 1.060), 'ale');
+  assert.strictEqual(Y.suggestRate('ale', 1.075), 'aleStrong');
+  assert.strictEqual(Y.suggestRate('lager', 1.060), 'lager');
+  assert.strictEqual(Y.suggestRate('lager', 1.063), 'lagerHG');
+  near(Y.cellsNeeded(0.75, 20, 1.0484), 180, 1, '20 L at 12 °P [B]');
+});
+
+test('dry yeast: maker dose, or cells needed with the sprinkle loss', () => {
   const d = Y.drySachets(V5, 11.5, 50, 80);
   assert.strictEqual(d.n, 1); near(d.gPerHL, 60.8, 0.1, 'g/hL'); assert.ok(!d.overMax);
+  assert.strictEqual(Y.drySachetsCells(180, 11.5, 10, 'rehydrate'), 2);
+  assert.strictEqual(Y.drySachetsCells(180, 11.5, 10, 'sprinkle'), 4);
 });
 
-test('liquid viability: 0.7 %/day, floor at zero', () => {
-  near(Y.viability('2026-11-26', '2026-12-26'), 0.79, 1e-9, '30 days');
-  assert.strictEqual(Y.viability('2026-01-01', '2026-12-26'), 0);
+test('liquid packs follow the maker rule', () => {
+  const pp = c => Y.packById('pp').goodFor({ kind: 'ale', sg: 1.050, volL: V5, pitchC: 18.3, ...c });
+  assert.deepStrictEqual([pp({}), pp({ pitchC: 10 }), pp({ sg: 1.075 }), pp({ sg: 1.075, pitchC: 10 }), pp({ volL: 2 * V5 }), pp({ volL: 24 }), pp({ pitchC: 16.11 }), pp({ pitchC: 16.7 })], [1, 2, 2, 3, 2, 1, 2, 1]);
+  const wy = c => Y.packById('wy').goodFor({ kind: 'ale', sg: 1.050, volL: V5, pitchC: 18.3, ...c });
+  assert.deepStrictEqual([wy({}), wy({ sg: 1.060 }), wy({ pitchC: 13 }), wy({ kind: 'lager' })], [1, null, null, null]);
+  assert.strictEqual(Y.packById('other').goodFor({}), null);
 });
 
-test('starter: DME and Troester stir-plate growth', () => {
-  near(Y.dmeFor(1, 1.037), 100.9, 0.1, 'DME for 1 L at 1.037 [g]');
-  const r = Y.runStarter(79, [{ L: 1.5, sg: 1.037, air: 'stir' }]);
-  near(r.steps[0].grow, 1.4 * 151.36, 0.1, 'growth at x < 1.4 B/g');
-  near(Y.growthPerG(2, 'stir'), 0.99, 1e-9, 'g(2) stir'); assert.strictEqual(Y.growthPerG(4, 'stir'), 0);
-  const plan = Y.planStarter(79, 279, 'stir', 2);
-  assert.deepStrictEqual(plan.map(s => s.L), [1.5]);
+test('pitch temperature: 2 °F below fermentation, inside the maker range', () => {
+  const s = id => Y.STRAINS.find(x => x.id === id);
+  near(Y.temps(s('wy1007'), 'ale', 18).pitch, 18 - 2 / 1.8, 1e-9, '1007 at 18 °C');
+  near(Y.temps(s('wlp004'), 'ale', 18.33).pitch, 18.3, 1e-9, 'WLP004 at 65 °F stays in range');
+  near(Y.temps(s('wlp004'), 'ale', '').ferm, 18.3 + 2 / 1.8, 1e-9, 'WLP004 default');
+  assert.deepStrictEqual(Y.temps(s('s04'), 'ale', ''), { ferm: 18, pitch: 18, set: false });
+  near(Y.temps(null, 'lager', '').pitch, 10 - 2 / 1.8, 1e-9, 'no strain, lager');
+});
+
+test('starter: extract, growth by aeration, smallest plan', () => {
+  near(Y.dmeFor(1.5, 1.037), 150, 1e-9, 'DME for 1.5 L at 1.037 [g]');
+  const end = (L, air) => Y.runStarter(100, [{ L, sg: 1.036, air }]).cells;
+  near(end(1, 'none'), 152, 0.5, '1 L, no agitation'); near(end(2, 'none'), 205, 0.5, '2 L, no agitation');
+  near(end(1, 'shake'), 204, 0.5, '1 L, shaken: twice the new cells');
+  near(Y.runStarter(79, [{ L: 1.5, sg: 1.037, air: 'stir' }]).steps[0].grow, 210, 0.1, 'stir, x < 1.4 B/g');
+  near(Y.growthStir(2), 0.99, 1e-9, 'g(2) stir'); assert.strictEqual(Y.growthStir(4), 0);
+  assert.strictEqual(Y.growthUnstirred(400), 0);
+  assert.deepStrictEqual(Y.planStarter(79, 279, 'stir', 2).map(s => s.L), [1.5]);
+  assert.deepStrictEqual(Y.planStarter(300, 279, 'stir', 2), []);
 });
 
 test('timeline counts back from the pitch time', () => {
@@ -35,7 +58,11 @@ test('timeline counts back from the pitch time', () => {
   assert.deepStrictEqual(h, [96, 72, 24, 0]);
 });
 
-test('slurry cells and attenuation', () => {
-  near(Y.slurryCells(200, 1, 0.9, '2026-12-16', '2026-12-26').cells, 200 * 0.9 * 0.93, 1e-6, 'slurry cells');
-  near(Y.apparentAttenuation(1.060, 1.015), 75, 1e-9, 'AA');
+test('slurry: 14 days and 90 % viability', () => {
+  const s = Y.slurryCheck(200, 1, '', '2026-12-16', '2026-12-26');
+  near(s.cells, 180, 1e-9, 'no measurement: 90 %'); assert.ok(!s.tooOld && !s.tooWeak && !s.measured);
+  assert.ok(Y.slurryCheck(200, 1, '', '2026-12-10', '2026-12-26').tooOld);
+  assert.ok(Y.slurryCheck(200, 1, 85, '2026-12-16', '2026-12-26').tooWeak);
 });
+
+test('apparent attenuation', () => near(Y.apparentAttenuation(1.060, 1.015), 75, 1e-9, 'AA'));

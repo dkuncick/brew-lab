@@ -1,23 +1,23 @@
 // Brew lab — yeast engine. Pure functions.
 // Units: cells in 10⁹ (B), volume L, gravity as SG, extract in °P, mass g, time h.
-// Sources: pitch rates and liquid viability as used by Mr Malty / Brewer's Friend (0.7 %/day, 100 B per pack);
-// starter growth after K. Troester (braukaiser.com) for stir plate and no agitation; shaken value and DME factor from BrewUnited;
-// dry yeast dose from the manufacturer's data sheet (Fermentis: 50–80 g/hL for ales).
+// Sources: White & Zainasheff, Yeast (2010), cited below as Y with the page; makers' pages for their own packs;
+// K. Troester (braukaiser.com) for stir-plate growth. Values marked "app setting" are choices without a source.
 (function (g) {
   'use strict';
 
-  // Pitch-rate presets, 10⁶ cells per mL per °P
+  // Pitch-rate presets, 10⁶ cells per mL per °P. Ale 0.75, lager 1.5, and 1.0 as an often quoted value: Y p. 122.
+  // Strong ale and strong lager, with the °P limits below: White Labs.
   const RATES = [
-    { id: 'min', r: 0.35, name: 'Manufacturer minimum (fresh ale yeast)' },
     { id: 'ale', r: 0.75, name: 'Ale' },
-    { id: 'aleHG', r: 1.0, name: 'Ale, high gravity (≥ 1.060)' },
+    { id: 'aleHG', r: 1.0, name: 'Ale, raised' },
+    { id: 'aleStrong', r: 1.5, name: 'Strong ale (18 °P and up)' },
     { id: 'lager', r: 1.5, name: 'Lager' },
-    { id: 'lagerHG', r: 2.0, name: 'Lager, high gravity (≥ 1.060)' },
+    { id: 'lagerHG', r: 2.0, name: 'Strong lager (above 15 °P)' },
   ];
-  const rateById = id => RATES.find(x => x.id === id) || RATES[1];
+  const rateById = id => RATES.find(x => x.id === id) || RATES[0];
   function suggestRate(kind, sg) {
-    const hg = sg >= 1.060;
-    return kind === 'lager' ? (hg ? 'lagerHG' : 'lager') : (hg ? 'aleHG' : 'ale');
+    const P = plato(sg);
+    return kind === 'lager' ? (P > 15 ? 'lagerHG' : 'lager') : (P >= 18 ? 'aleStrong' : 'ale');
   }
 
   // Common strains. att = apparent attenuation range [%] from the producer; dose [g/hL] for dry yeast.
@@ -25,6 +25,10 @@
     { id: 's04', name: 'SafAle S-04 (English ale)', lab: 'Fermentis', form: 'dry', kind: 'ale', att: [74, 82], dose: [50, 80], tempC: [18, 26] },
     { id: 'us05', name: 'SafAle US-05 (American ale)', lab: 'Fermentis', form: 'dry', kind: 'ale', att: [78, 82], dose: [50, 80], tempC: [18, 26] },
     { id: 'w3470', name: 'SafLager W-34/70', lab: 'Fermentis', form: 'dry', kind: 'lager', att: [80, 84], dose: [80, 120], tempC: [12, 18] },
+    { id: 'wlp004', name: 'White Labs WLP004 Irish Ale', lab: 'White Labs', form: 'liquid', kind: 'ale', att: [69, 74], tempC: [18.3, 20] },
+    { id: 'wlp028', name: 'White Labs WLP028 Edinburgh Scottish Ale', lab: 'White Labs', form: 'liquid', kind: 'ale', att: [70, 75], tempC: [18.3, 21.1] },
+    { id: 'wlp036', name: 'White Labs WLP036 Düsseldorf Alt Ale', lab: 'White Labs', form: 'liquid', kind: 'ale', att: [65, 72], tempC: [18.3, 20.6] },
+    { id: 'wlp833', name: 'White Labs WLP833 German Bock Lager', lab: 'White Labs', form: 'liquid', kind: 'lager', att: [70, 76], tempC: [8.9, 12.8] },
     { id: 'wy1007', name: 'Wyeast 1007 German Ale', lab: 'Wyeast', form: 'liquid', kind: 'ale', att: [73, 77], tempC: [13, 20] },
     { id: 'wy1728', name: 'Wyeast 1728 Scottish Ale', lab: 'Wyeast', form: 'liquid', kind: 'ale', att: [69, 73], tempC: [13, 24] },
   ];
@@ -37,24 +41,68 @@
 
   const DAY = 86400000;
   const daysBetween = (a, b) => (new Date(b) - new Date(a)) / DAY;
-  // Liquid yeast viability [–], linear loss 0.7 %/day from the manufacture date
-  const viability = (mfgDate, atDate, lossPerDay = 0.007) => {
-    if (!mfgDate) return 1;
-    const d = daysBetween(mfgDate, atDate || new Date());
-    if (!isFinite(d)) return 1;
-    return Math.max(0, Math.min(1, 1 - lossPerDay * Math.max(0, d)));
-  };
 
-  // Starter extract / DME [g] for volume V [L] at gravity SG: 2.72715 g per gravity point per liter
-  const dmeFor = (volL, sg) => Math.max(0, (sg - 1) * 1000 * volL * 2.72715);
-
-  // Growth per gram of extract [B/g] at inoculation x [B/g] (Troester)
-  function growthPerG(x, air) {
-    if (x > 3.5) return 0;
-    if (air === 'stir') return x < 1.4 ? 1.4 : Math.max(0, 2.33 - 0.67 * x);
-    if (air === 'shake') return 0.62;
-    return 0.4;
+  // Liquid packs. cellsB = viable cells in one pack [B]. goodFor(ctx) = packs for the batch by the maker's own rule,
+  // or null when the maker gives none and the cell count decides. ctx: { kind, sg, volL, pitchC }.
+  // White Labs: label and calculator (yeastman.com). One pouch (150.5 B) per 20 L; two at 61 °F and below or from 18 °P;
+  // three for both. Volume rounds to the nearest pouch, then pouches are added up to the calculator's lowest rate.
+  // Wyeast: at least 100 B; one pack for 19 L of ale below 1.060 pitched at 65 °F or warmer.
+  // Other packs: about 100 B (Y p. 140).
+  const GAL5 = 5 * 3.785412;
+  const batches5 = volL => Math.max(1, Math.ceil(volL / GAL5 - 0.1)); // up to 10 % over 5 gal still counts as one (app setting)
+  const C61F = 16.11, C65F = 18.3;
+  const WL_MIN = [0.37, 0.64, 0.96]; // 10⁶ cells/(mL·°P) for one, two, three pouches per 20 L
+  function pouches({ volL, sg, pitchC }) {
+    const P = plato(sg), temp = pitchC <= C61F + 0.01 ? 2 : 1, min = WL_MIN[temp - 1 + (P >= 18)];
+    let n = Math.max(1, Math.round(volL / 20 * temp));
+    while (150.5 * n / volL / P < min) n++;
+    return n;
   }
+  const PACKS = [
+    { id: 'pp', name: 'White Labs PurePitch Next Generation', cellsB: 150.5, viab: 0.95, date: 'bestBy', goodFor: pouches },
+    { id: 'wy', name: 'Wyeast Activator', cellsB: 100, viab: 1, date: 'mfgDate',
+      goodFor: c => c.kind === 'ale' && c.sg < 1.060 && c.pitchC >= C65F - 0.05 ? batches5(c.volL) : null },
+    { id: 'other', name: 'Other liquid pack', cellsB: 100, viab: 1, date: 'mfgDate', goodFor: () => null },
+  ];
+  const packById = id => PACKS.find(x => x.id === id) || PACKS[2];
+  const MAX_PACK_DAYS = 183; // Wyeast's 6-month warranty, used for every pack dated by manufacture
+  const SLURRY_MAX_DAYS = 14, SLURRY_MIN_VIAB = 0.9; // Y pp. 161, 165
+
+  // Pitch and fermentation temperature [°C]. Pitch 1–3 °F below the fermentation temperature (Y p. 97; 2 °F taken),
+  // not below the maker's range. Fermentis: pitch at or above the fermentation temperature.
+  // No entry: fermentation 2 °F above the low end of the maker's range (app setting; Fermentis: at the low end);
+  // without a strain 20 °C ale, 10 °C lager (Y p. 94).
+  const F2 = 2 / 1.8;
+  function temps(strain, kind, fermC) {
+    const atFerm = strain?.lab === 'Fermentis', low = strain ? strain.tempC[0] : null;
+    const set = fermC !== '' && fermC != null && isFinite(fermC);
+    const ferm = set ? +fermC : low == null ? (kind === 'lager' ? 10 : 20) : low + (atFerm ? 0 : F2);
+    const pitch = atFerm ? ferm : low == null ? ferm - F2 : Math.min(ferm, Math.max(low, ferm - F2));
+    return { ferm, pitch, set };
+  }
+
+  // Starter extract: 100 g of DME per liter for 1.037 (White Labs: 150 g in 1.5 L; Y p. 133: 1 g per 10 mL)
+  const dmeFor = (volL, sg) => Math.max(0, 100 * volL * (sg - 1) / 0.037);
+
+  // Growth without agitation [B per L of starter] against inoculation [B/L], at 1.036 and 70 °F (Y p. 140, Fig. 5.5).
+  // Linear between points; the nearest value below 12.5; the last slope continued to zero above 200 (app settings).
+  const UNSTIRRED = [[12.5, 37.5], [25, 44], [50, 52.5], [200 / 3, 54], [100, 52], [125, 47.5], [200, 24]];
+  function growthUnstirred(c) {
+    const t = UNSTIRRED;
+    if (c <= t[0][0]) return t[0][1];
+    let i = t.findIndex(q => c <= q[0]); if (i < 0) i = t.length - 1;
+    const [x0, y0] = t[i - 1], [x1, y1] = t[i];
+    return Math.max(0, y0 + (y1 - y0) * (c - x0) / (x1 - x0));
+  }
+  // Stir plate: growth per gram of extract [B/g] at inoculation x [B/g] (Troester)
+  const growthStir = x => x > 3.5 ? 0 : x < 1.4 ? 1.4 : Math.max(0, 2.33 - 0.67 * x);
+  // Cells grown [B] in one step. Regular shaking about doubles the growth without agitation (Y p. 136).
+  function growth(cells, L, sg, air) {
+    const ext = dmeFor(L, sg); if (!(ext > 0)) return 0;
+    if (air === 'stir') return growthStir(cells / ext) * ext;
+    return growthUnstirred(cells / L) * L * (sg - 1) / 0.036 * (air === 'shake' ? 2 : 1);
+  }
+  // Within 24–48 h (Y p. 145); the split by aeration is an app setting
   const STEP_HOURS = { stir: 24, shake: 36, none: 48 };
 
   // Run stepped starters. steps: [{L, sg, air}]. Cells carried forward in full (decanted between steps).
@@ -63,10 +111,9 @@
     for (const s of steps) {
       const L = +s.L || 0, sg = +s.sg || 1.037;
       const ext = dmeFor(L, sg);
-      const x = ext > 0 ? cells / ext : Infinity;
-      const grow = ext > 0 ? growthPerG(x, s.air) * ext : 0;
+      const grow = growth(cells, L, sg, s.air);
       const end = cells + grow;
-      out.push({ L, sg, air: s.air, dme: ext, start: cells, inoc: x, grow, end, rateMpmL: L > 0 ? end / L : 0, hours: STEP_HOURS[s.air] || 48 });
+      out.push({ L, sg, air: s.air, dme: ext, start: cells, inoc: L > 0 ? cells / L : Infinity, grow, end, rateMpmL: L > 0 ? end / L : 0, hours: STEP_HOURS[s.air] || 48 });
       cells = end;
     }
     return { steps: out, cells };
@@ -101,20 +148,27 @@
     return ev.reverse();
   }
 
-  // Dry yeast: sachets from the manufacturer dose range. volL batch volume, m sachet mass [g].
+  // Dry yeast with a maker's dose: sachets for the minimum dose. volL batch volume, m sachet mass [g].
   function drySachets(volL, m, doseMin, doseMax) {
     const hL = volL / 100;
     const n = Math.max(1, Math.ceil((doseMin * hL) / m - 1e-9));
-    return { n, gPerHL: n * m / hL, minG: doseMin * hL, maxG: doseMax * hL, overMax: n * m / hL > doseMax + 1e-9 };
+    return { n, gPerHL: n * m / hL, minG: doseMin * hL, maxG: doseMax * hL, overMax: doseMax > 0 && n * m / hL > doseMax + 1e-9 };
   }
+  // Dry yeast without a maker's dose: sachets from the cells needed (Y p. 124).
+  // Sprinkled dry onto the wort, about half the cells survive (Y p. 146).
+  const DRY_SURVIVAL = { rehydrate: 1, sprinkle: 0.5 };
+  const drySachetsCells = (need, m, cellsPerG, method) => Math.max(1, Math.ceil(need / (m * cellsPerG * (DRY_SURVIVAL[method] ?? 1)) - 1e-9));
 
-  // Slurry cells [B] = V [mL] · c [B/mL] · viability at harvest · (1 − 0.007·days since harvest)
-  function slurryCells(mL, concBpmL, viabHarvest, harvested, atDate) {
-    const v = (viabHarvest ?? 0.9) * viability(harvested, atDate);
-    return { cells: (+mL || 0) * (+concBpmL || 0) * v, viab: v };
+  // Slurry: viable cells [B] = V [mL] · c [B/mL] · viability. Without a measurement the reuse limit, 90 %, is taken:
+  // slurry fit for reuse holds at least that.
+  function slurryCheck(mL, concBpmL, viabPct, harvested, atDate) {
+    const measured = viabPct !== '' && viabPct != null && isFinite(viabPct);
+    const viab = measured ? +viabPct / 100 : SLURRY_MIN_VIAB;
+    const days = harvested ? Math.max(0, daysBetween(harvested, atDate)) : null;
+    return { cells: (+mL || 0) * (+concBpmL || 0) * viab, viab, measured, days, tooOld: days != null && Math.floor(days) > SLURRY_MAX_DAYS, tooWeak: viab < SLURRY_MIN_VIAB };
   }
 
   const apparentAttenuation = (og, fg) => og > 1 && fg > 0 ? (og - fg) / (og - 1) * 100 : NaN;
 
-  g.Yeast = { RATES, rateById, suggestRate, STRAINS, plato, cellsNeeded, viability, dmeFor, growthPerG, runStarter, planStarter, timeline, drySachets, slurryCells, apparentAttenuation, STEP_HOURS, daysBetween };
+  g.Yeast = { RATES, rateById, suggestRate, STRAINS, PACKS, packById, MAX_PACK_DAYS, SLURRY_MAX_DAYS, UNSTIRRED, temps, plato, cellsNeeded, dmeFor, growthUnstirred, growthStir, growth, runStarter, planStarter, timeline, drySachets, drySachetsCells, DRY_SURVIVAL, slurryCheck, apparentAttenuation, STEP_HOURS, daysBetween };
 })(typeof window !== 'undefined' ? window : globalThis);

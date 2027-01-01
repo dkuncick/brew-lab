@@ -10,7 +10,7 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.14.2';
+const APP_VERSION = '1.15.0';
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -19,7 +19,7 @@ const DEF_EQ = {
   kettle: 'Keggle with valve, sight glass and thermometer; propane burner', kettleL: 15.5 * GAL, kettleLossL: 0.75 * GAL,
   boilOffLph: 1.25 * GAL, effPct: 72, absorbLpkg: 0.12 * GAL * LB, thicknessLpkg: 1.5 / 4 * GAL * LB, shrinkPct: 4,
   chiller: 'Immersion chiller', fermenter: '6.5 gal glass carboy', fermenterL: 6.5 * GAL, fermControl: 'Temperature-controlled fridge', flaskL: 2, stirPlate: true,
-  batchL: 5 * GAL, boilMin: 60, packaging: 'Keg', waterSource: 'ro', roRate: '', strikeAdjC: 0,
+  batchL: 5 * GAL, boilMin: 60, packaging: 'Keg', waterSource: 'ro', caclPct: 100, roRate: '', strikeAdjC: 0,
   custom: { Ca: '', Mg: '', Na: '', Cl: '', SO4: '', alk: '', pH: '' }, notes: ''
 };
 const malt = (name, kind, L, ppg, extra = {}) => ({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, kind, L, ppg, ...C.estimateMalt(kind, L), acidPct: kind === 'acid' ? 3 : 0, src: 'est', ...extra });
@@ -43,16 +43,10 @@ const MALT_SUBS = {
   'acidulated-malt-sauermalz-': 'Acid malt, Sauermalz',
 };
 for (const m of DEF_MALTS) m.subs = MALT_SUBS[m.id] || '';
-const PRESETS = [
-  { id: 'dunkel', name: 'Dunkel / Schwarzbier', t: { Ca: 50, Mg: 5, Na: 10, Cl: 70, SO4: 40 } },
-  { id: 'bock', name: 'Bock / Doppelbock', t: { Ca: 50, Mg: 5, Na: 10, Cl: 75, SO4: 30 } },
-  { id: 'alt', name: 'Altbier', t: { Ca: 60, Mg: 5, Na: 10, Cl: 50, SO4: 75 } },
-  { id: 'scot', name: 'Scottish ale', t: { Ca: 50, Mg: 5, Na: 25, Cl: 70, SO4: 35 } },
-  { id: 'bal', name: 'Balanced', t: { Ca: 50, Mg: 5, Na: 10, Cl: 60, SO4: 60 } },
-  { id: 'soft', name: 'Soft lager', t: { Ca: 20, Mg: 3, Na: 5, Cl: 20, SO4: 20 } },
-];
+// Targets of a batch without a style family; replaced by the family's values once a style is set.
+const DEF_TARGET = { Ca: 50, Mg: '', Na: '', Cl: 60, SO4: 60 };
 const STAGES = [
-  ['water', 'Water (RO check)'], ['strike', 'Strike water'], ['mashin', 'Mash-in'], ['mash15', 'Mash, 10–15 min'], ['mashend', 'Mash, end'], ['sparge', 'Late runnings'],
+  ['water', 'Water (RO check)'], ['strike', 'Strike water'], ['mashin', 'Mash-in'], ['mash15', 'Mash, 10–15 min'], ['mashend', 'Mash, end'], ['sparge', 'Last runnings'],
   ['preboil', 'Pre-boil'], ['knockout', 'Knockout'], ['chill', 'Chilled wort'], ['ferm', 'Into fermenter'], ['fermcheck', 'Fermentation check'], ['final', 'Final'], ['other', 'Other'],
 ];
 const QTYS = [['pH', 'pH'], ['sg', 'Gravity (SG)'], ['temp', 'Temperature'], ['vol', 'Volume'], ['tds', 'TDS'], ['acid', 'Acid added'], ['o2', 'Oxygenation time'], ['note', 'Note only']];
@@ -70,7 +64,7 @@ function newBatch(name = 'New batch') {
   return {
     id: uid(), name, style: '', date: localDate(), status: 'Planning', created: new Date().toISOString(),
     batchL: S.eq.batchL, boilMin: S.eq.boilMin, grains: [],
-    water: { source: S.eq.waterSource || 'ro', tsrc: 'style', target: { ...PRESETS[4].t }, enabled: ['gyp', 'cacl', 'eps', 'nacl'], mode: 'auto', manual: {}, split: 'volume', soda: 0, lime: 0, mashPH: 5.4, acid: 'lac88', acidPlan: null, trimPH: '' },
+    water: { source: S.eq.waterSource || 'ro', tsrc: 'style', target: { ...DEF_TARGET }, enabled: ['gyp', 'cacl', 'eps', 'nacl'], mode: 'auto', manual: {}, split: 'volume', soda: 0, lime: 0, mashPH: 5.4, acid: 'lac88', acidPlan: null, trimPH: '' },
     hops: [], yeast: newYeast(), extras: [],
     shop: { have: {} },
     // Reserved for the fridge link (later phase): fermentation plan and readings archived from Home Assistant.
@@ -89,12 +83,15 @@ function upgradeYeast(y) {
   delete out.starterL;
   return out;
 }
+// Malts still on default values take the current defaults; measured values are never changed.
+function refreshMalt(m) { if (m.src === 'est') Object.assign(m, C.estimateMalt(m.kind, m.L)); }
 // Fill in fields added after a batch was first saved, so old files keep working.
 function upgradeBatch(b) {
   b.hops ??= []; b.extras ??= []; b.shop ??= { have: {} }; b.shop.have ??= {};
   b.yeast = upgradeYeast(b.yeast); delete b.yeast.ogOverride; // OG comes from the recipe only (1.10)
   b.ferm ??= { plan: [], readings: [], source: null };
   b.log ??= []; b.grains ??= []; b.schema ??= 1;
+  if (b.status === 'Planning') b.grains.forEach(refreshMalt); // brewed batches keep the values they were planned with
   b.mash = { tempC: 66.7, min: 60, grainC: 20, spargeC: 77, ...(b.mash || {}) };
   b.family ??= '';
   if (b.water) { b.water.tsrc ??= (b.water.done?.target || (b.water.preset && b.water.preset !== 'bal')) ? 'edited' : 'style'; delete b.water.preset; } // 1.14: targets follow the style unless edited
@@ -223,6 +220,7 @@ function readAll() {
   const eq = Store.get('equipment'), ml = Store.get('malts'), st = Store.get('settings');
   S.eq = { ...structuredClone(DEF_EQ), ...(eq || {}) };
   S.malts = Array.isArray(ml?.list) ? ml.list : structuredClone(DEF_MALTS);
+  S.malts.forEach(refreshMalt);
   for (const m of S.malts) if (m.subs === undefined) m.subs = MALT_SUBS[m.id] || '';
   if (Array.isArray(ml?.list) && !S.malts.some(m => m.id === 'aromatic-malt')) S.malts.splice(S.malts.findIndex(m => m.id === 'melanoidin-malt') + 1 || S.malts.length, 0, structuredClone(DEF_MALTS.find(m => m.id === 'aromatic-malt')));
   S.settings = { units: 'us', ha: { url: '', beerEntity: '', fridgeEntity: '', setpointEntity: '' }, ...(st || {}) };
@@ -263,6 +261,8 @@ function source(b) {
   if (s === 'custom') { const c = S.eq.custom || {}; return { Ca: +c.Ca || 0, Mg: +c.Mg || 0, Na: +c.Na || 0, Cl: +c.Cl || 0, SO4: +c.SO4 || 0, alk: +c.alk || 0, pH: +c.pH || 7 }; }
   return { Ca: 0, Mg: 0, Na: 0, Cl: 0, SO4: 0, alk: 0, pH: 7 };
 }
+// Mass fraction of CaCl₂·2H₂O in the product weighed (Equipment). Up to 1.33: anhydrous CaCl₂ counts as 132 %.
+const saltPurity = () => { const p = +S.eq.caclPct; return { cacl: p > 0 && p <= 133 ? p / 100 : 1 }; };
 // Targets follow the style family's mid-range until edited (1.14).
 function syncTargets(b) {
   const w = b.water; if (w.tsrc !== 'style') return;
@@ -275,10 +275,10 @@ function calc(b) {
   const kg = b.grains.reduce((a, g) => a + (+g.kg || 0), 0);
   const v = C.volumes(eq, kg, +b.batchL || 0, +b.boilMin || 0);
   const grav = C.gravity(b.grains, +eq.effPct || 0, v);
-  const src = source(b);
+  const src = source(b), pur = saltPurity();
   const salts = {};
   if (w.mode === 'auto') {
-    const sol = C.solveSalts(w.target, src, w.enabled, v.total);
+    const sol = C.solveSalts(w.target, src, w.enabled, v.total, pur);
     for (const k in sol) salts[k] = Math.round(sol[k] * 10) / 10;
   } else for (const s of C.SALTS) if (!s.alkali) salts[s.id] = +w.manual[s.id] || 0;
   salts.soda = +w.soda || 0; salts.lime = +w.lime || 0;
@@ -289,7 +289,7 @@ function calc(b) {
     if (s.alkali) { mashS[s.id] = gr; spS[s.id] = 0; continue; }
     mashS[s.id] = gr * share; spS[s.id] = gr - mashS[s.id];
   }
-  const ionsT = C.profile(src, salts, v.total), ionsM = C.profile(src, mashS, v.mash);
+  const ionsT = C.profile(src, salts, v.total, pur), ionsM = C.profile(src, mashS, v.mash, pur);
   const m = { grains: b.grains, V: v.mash, Ca: ionsM.Ca, Mg: ionsM.Mg, alk: src.alk, srcPH: src.pH, sodaMmol: salts.soda * 1000 / 84.007, limeMmol: salts.lime * 1000 / 74.093 };
   const acid = C.acidById(w.acid);
   const tgt = +w.mashPH || 5.4;
@@ -668,7 +668,7 @@ V.water = {
     ${step(1, 'Source water', `<p class="soft">Water the profile is built on. Default from Equipment; change when brewing with a different water.</p><div class="fields"><label>Source${sel('b.water.source', [['ro', 'RO water'], ['di', '18 MΩ·cm DI'], ['custom', 'Tap or custom (Equipment page)']], w.source)}</label></div><p class="soft" id="srcOut" style="margin-top:8px"></p>`)}
     ${step(2, 'Targets from the style', `<div id="styleOut"></div>
       <details style="margin-top:12px"><summary>Adjust targets (optional)</summary>
-        <p class="soft" style="margin-top:10px">Raise SO₄²⁻ for a drier, firmer bitterness; raise Cl⁻ for a fuller, rounder malt character; keep both inside the ranges above. Mash pH: style mid-range by default; lower for a crisper finish, higher for a rounder one. Edited targets are kept for this batch.</p>
+        <p class="soft" style="margin-top:10px">Raise SO₄²⁻ for a drier, firmer bitterness; raise Cl⁻ for a fuller, rounder malt character; keep both inside the ranges above. Mg²⁺ and Na⁺: blank by default, which adds no Epsom salt or table salt; a value allows them. Mash pH: 5.4 by default; keep inside 5.2–5.6. Edited targets are kept for this batch.</p>
         <div class="fields" style="margin-top:10px"><label>Target mash pH${inp('b.water.mashPH', 'num', { step: '0.01', d: 2 })}</label></div>
         <div class="fields" style="margin-top:12px">${C.IONS.map(k => fld(IONLAB[k], 'b.water.target.' + k, 'num', { u: 'mg/L', d: 0 })).join('')}</div>
         <div class="row" style="margin-top:12px"><button class="ghost" data-act="useStyle">Reset to style</button></div>
@@ -676,7 +676,8 @@ V.water = {
     ${step(3, 'Grist check', `<div id="gristOut"></div>`)}
     ${step(4, 'Salts', `<div id="saltCta"></div><div id="saltOut"></div>
       <details style="margin-top:12px"><summary>Salt options</summary>
-        <p class="soft" style="margin-top:10px">Method: the solver picks the grams that best meet the targets (default); Manual takes fixed grams. Where salts go: split by volume (default) gives mash and sparge water the same profile; all in the mash puts all Ca²⁺ where it lowers mash pH. Allowed salts: all four by default; untick any not on hand.</p>
+        <p class="soft" style="margin-top:10px">Method: the solver picks the grams that best meet the targets (default); Manual takes fixed grams. Where salts go: split by volume (default) gives mash and sparge water the same profile; all in the mash puts all Ca²⁺ where it lowers mash pH. Allowed salts: all four by default; untick any not on hand. Epsom salt and table salt are used only when step 2 has a Mg²⁺ or Na⁺ target.</p>
+        <p class="soft">Calcium chloride is weighed at ${r(saltPurity().cacl * 100, 0)} % CaCl₂·2H₂O (<a href="#equipment">Equipment</a>).</p>
         <div class="fields" style="margin-top:10px">
           <label>Method${sel('b.water.mode', [['auto', 'Solve for targets'], ['manual', 'Manual (grams)']], w.mode)}</label>
           <label>Where salts go${sel('b.water.split', [['volume', 'Split mash and sparge by volume'], ['mash', 'All in the mash']], w.split)}</label>
@@ -717,10 +718,10 @@ V.water = {
     }
     // 4. Salts
     const rows = C.SALTS.filter(s => c.salts[s.id] > 0), t = w.target;
-    $('#saltCta').innerHTML = d.salts ? '' : `<p>${w.mode === 'auto' ? 'Gypsum, calcium chloride and Epsom salt (and table salt if allowed) fitted to the step 2 targets by least squares.' : 'Manual grams are entered under Salt options.'}</p>${w.mode === 'auto' ? `<button class="pri" data-act="solveSalts"${d.target ? '' : ' disabled'}>Solve salts</button>${d.target ? '' : ' <span class="soft">Set the target profile first (step 2).</span>'}` : ''}`;
+    $('#saltCta').innerHTML = d.salts ? '' : `<p>${w.mode === 'auto' ? 'Gypsum and calcium chloride fitted to the step 2 targets by least squares; Epsom salt and table salt join when Mg²⁺ or Na⁺ has a target.' : 'Manual grams are entered under Salt options.'}</p>${w.mode === 'auto' ? `<button class="pri" data-act="solveSalts"${d.target ? '' : ' disabled'}>Solve salts</button>${d.target ? '' : ' <span class="soft">Set the target profile first (step 2).</span>'}` : ''}`;
     if (!d.salts) $('#saltOut').innerHTML = '';
     else {
-      const res = C.IONS.map(k => { const v = c.ionsT[k] || 0, tg = +t[k] || 0, dv = Math.round(v) - Math.round(tg); return `<tr><td>${IONLAB[k]}</td><td class="n">${r(tg, 0)}</td><td class="n">${r(v, 0)}</td><td class="n ${Math.abs(dv) <= Math.max(5, tg * 0.1) ? 'good' : 'bad'}">${dv > 0 ? '+' : ''}${dv}</td></tr>`; }).join('');
+      const res = C.IONS.map(k => { const v = c.ionsT[k] || 0; if (t[k] === '' || t[k] == null) return `<tr><td>${IONLAB[k]}</td><td class="n">–</td><td class="n">${r(v, 0)}</td><td></td></tr>`; const tg = +t[k] || 0, dv = Math.round(v) - Math.round(tg); return `<tr><td>${IONLAB[k]}</td><td class="n">${r(tg, 0)}</td><td class="n">${r(v, 0)}</td><td class="n ${Math.abs(dv) <= Math.max(5, tg * 0.1) ? 'good' : 'bad'}">${dv > 0 ? '+' : ''}${dv}</td></tr>`; }).join('');
       const ratT = +t.Cl > 0 ? +t.SO4 / +t.Cl : NaN, ratR = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
       $('#saltOut').innerHTML = `<div class="scroll"><table class="pm">${rows.length ? `<thead><tr><th>Salt</th><th class="n">Total</th><th class="n">Mash</th><th class="n">Sparge</th></tr></thead><tbody>${rows.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="n"><b>${r(c.salts[s.id], 1)} g</b></td><td class="n">${r(c.mashS[s.id], 1)} g</td><td class="n">${r(c.spS[s.id], 1)} g</td></tr>`).join('')}</tbody>
         <tfoot><tr><td class="soft">Water</td><td class="n soft">${fmtU('vol', c.v.total)}</td><td class="n soft">${fmtU('vol', c.v.mash)}</td><td class="n soft">${fmtU('vol', c.v.sparge)}</td></tr></tfoot>` : `<tbody><tr><td class="soft">No salts needed for these targets.</td></tr></tbody>`}</table></div>
@@ -796,7 +797,7 @@ V.water = {
       <tr><td>Acid strength</td><td class="n"></td><td class="n">${r(c.acid.mmolPerUnit, 2)} mmol mL<sup>−1</sup></td></tr>
       </tbody></table></div>
       <h3 style="margin-top:12px">Per malt (eq ${eqNo('zmalt')})</h3><div class="scroll"><table class="pm"><thead><tr><th>Malt</th><th class="n"><i>m</i><sub><i>i</i></sub> [kg]</th><th class="n"><i>b</i><sub><i>i</i></sub> [mEq kg<sup>−1</sup> pH<sup>−1</sup>]</th><th class="n">pH<sub><i>i</i></sub><sup>0</sup></th><th class="n"><i>Z</i><sub><i>i</i></sub> [mEq]</th></tr></thead><tbody>
-      ${b.grains.map(g => `<tr><td>${esc(g.name)}${g.src === 'est' ? ' <span class="soft">(estimate)</span>' : ''}</td><td>${r(g.kg, 3)}</td><td>${r(g.b, 0)}</td><td>${r(g.pHDI, 2)}</td><td>${r((+g.kg || 0) * (+g.b || 0) * ((+g.pHDI || 0) - c.pHp), 1)}</td></tr>`).join('')}</tbody></table></div>`;
+      ${b.grains.map(g => `<tr><td>${esc(g.name)}${g.src === 'est' ? ' <span class="soft">(default)</span>' : ''}</td><td>${r(g.kg, 3)}</td><td>${r(g.b, 0)}</td><td>${r(g.pHDI, 2)}</td><td>${r((+g.kg || 0) * (+g.b || 0) * ((+g.pHDI || 0) - c.pHp), 1)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 };
 
@@ -816,13 +817,13 @@ V.water.style = (b, c, d = {}) => {
   const ratio = c.ionsT.Cl > 0 ? c.ionsT.SO4 / c.ionsT.Cl : NaN;
   const row = (lab, rg, v, why, d = 0, tv = NaN) => { const ok = isFinite(v) ? v >= rg[0] - 1e-9 && v <= rg[1] + 1e-9 : null; return `<tr><td>${lab}</td><td class="n num">${rg[0]}–${rg[1]}</td><td class="n num">${isFinite(tv) ? r(tv, d) : '–'}</td><td class="n num ${ok == null ? '' : ok ? 'good' : 'bad'}">${isFinite(v) ? r(v, d) : '–'}</td><td class="soft txt">${esc(why)}</td></tr>`; };
   const fam = b.family ? 'the style family on Recipe' : `the style name${b.style ? ` “${esc(b.style)}”` : ''} on Recipe`;
-  el.innerHTML = `<p>${ed ? `Targets edited for this batch; <b>${esc(f.name)}</b> ranges shown for comparison.` : `<b>${esc(f.name)}</b> mid-range, from ${fam}. No action needed unless a different balance is wanted.`} Ranges and sources: <a href="#method">Method</a>, section 7.</p>
+  el.innerHTML = `<p>${ed ? `Targets edited for this batch; <b>${esc(f.name)}</b> ranges shown for comparison.` : `<b>${esc(f.name)}</b> mid-range, from ${fam}. No action needed unless a different balance is wanted.`} Ion ranges are Brew lab defaults; details: <a href="#method">Method</a>, section 7.</p>
     <div class="scroll"><table class="pm style"><thead><tr><th>Quantity</th><th class="n">Range</th><th class="n">Target</th><th class="n">Plan</th><th>Reason</th></tr></thead><tbody>
     ${row('Ca²⁺ [mg/L]', f.r.Ca, c.ionsT.Ca, f.why.Ca, 0, +t.Ca)}${row('Cl⁻ [mg/L]', f.r.Cl, c.ionsT.Cl, f.why.Cl, 0, +t.Cl)}${row('SO₄²⁻ [mg/L]', f.r.SO4, c.ionsT.SO4, f.why.SO4, 0, +t.SO4)}
     ${row('SO₄²⁻ : Cl⁻', f.r.ratio, ratio, f.why.ratio, 2, +t.Cl > 0 ? t.SO4 / t.Cl : NaN)}${row('Mash pH', f.r.pH, c.ok ? c.pHp : NaN, f.why.pH, 2, +w.mashPH || 5.4)}
-    ${row('Mg²⁺ [mg/L]', Styles.CAPS.Mg, c.ionsT.Mg, Styles.CAPS_WHY.Mg, 0, +t.Mg)}${row('Na⁺ [mg/L]', Styles.CAPS.Na, c.ionsT.Na, Styles.CAPS_WHY.Na, 0, +t.Na)}
+    ${row('Mg²⁺ [mg/L]', Styles.CAPS.Mg, c.ionsT.Mg, Styles.CAPS_WHY.Mg, 0, +t.Mg || NaN)}${row('Na⁺ [mg/L]', Styles.CAPS.Na, c.ionsT.Na, Styles.CAPS_WHY.Na, 0, +t.Na || NaN)}
     </tbody></table></div>
-    <p class="soft" style="margin-top:8px">Plan: result after steps 4 and 5. Ranges are brewing heuristics, not derivations.</p>`;
+    <p class="soft" style="margin-top:8px">Plan: result after steps 4 and 5. Ion ranges: Brew lab defaults, not a published table.</p>`;
 };
 
 // ----- Notebook -----
@@ -1208,6 +1209,14 @@ V.sheet = {
 
 // ----- Brew day (guided) -----
 const pitchTarget = (b, k = yeastCalc(b)) => k.strain ? k.strain.tempC[0] : b.yeast.kind === 'lager' ? 10 : 18;
+// Optional check on the last of the runnings. Limits: Palmer & Kaminski, Water, ch. 7.
+function runningsNote(b) {
+  const ph = latest(b, 'sparge', 'pH')?.value, sg = latest(b, 'sparge', 'sg')?.value;
+  const out = [ph >= 5.8 ? `pH ${r(ph, 2)} is not below 5.8` : '', sg > 0 && sg <= 1.008 ? `gravity ${r(sg, 3)} is not above 1.008` : ''].filter(Boolean);
+  const head = 'Last runnings, optional: sample the end of the sparge drain, cooled to 20–25 °C. Below pH 5.8 and above 1.008 avoids harsh husk flavors.';
+  if (out.length) return `<p class="soft">${head}</p><p class="bad">${out.join('; ')}: risk of harsh husk flavors. Less sparge water or a lower sparge pH changes this in the next brew.</p>`;
+  return `<p class="soft">${head}</p>${ph > 0 || sg > 0 ? '<p class="good">Last runnings inside the limits.</p>' : ''}`;
+}
 function bdSteps(b) {
   const c = calc(b), k = yeastCalc(b), y = b.yeast, bm = +b.boilMin || 0;
   const now = c.ok && c.planMl > 0 ? Math.round(c.planMl * 0.75 * 10) / 10 : 0;
@@ -1231,8 +1240,8 @@ function bdSteps(b) {
       inputs: bdIn(b, 'strike', 'temp', 'Strike water temperature') + bdIn(b, 'strike', 'acid', 'Acid added', { note: c.acid.name }) },
     { id: 'mashin', title: 'Mash in', body: `<p>Add <b>${fmtU('mass', c.kg)}</b> grain to the strike water while stirring; break up dough balls. Check the temperature after 5 min; target <b>${fmtU('temp', +b.mash.tempC, 0)}</b>. Close the lid.</p>${timer('mash', +b.mash.min || 60, 'Mash')}`, inputs: bdIn(b, 'mashin', 'temp', 'Mash temperature') },
     { id: 'mashph', title: 'Mash pH at 10–15 min', body: `<p>Take a sample, cool it to room temperature (20–25 °C), and read pH. Target <b>${r(c.tgt, 2)}</b>${c.ok ? `, predicted ${r(c.pHp, 2)}` : ''}.</p>${trim}`, inputs: bdIn(b, 'mash15', 'pH', 'Mash pH (cooled sample)') + bdIn(b, 'mash15', 'acid', 'Trim acid added', { tag: '-trim', note: c.acid.name + ' (trim)' }) },
-    { id: 'sparge', title: 'Lauter and batch sparge', body: `<ol class="steps"><li>At the end of the mash, vorlauf until clear and drain the first runnings into the kettle.</li><li>Add <b>${fmtU('vol', c.v.sparge)}</b> sparge water at <b>${fmtU('temp', +b.mash.spargeC, 0)}</b> with the sparge salts, stir well, rest 10 min.</li><li>Vorlauf and drain completely.</li></ol><h3>Sparge salts</h3>${saltList('sparge')}${fw.length ? `<h3>First wort hops</h3><ul class="plain">${fw.map(hopRow).join('')}</ul>` : ''}<p class="soft">Target pre-boil: ${fmtU('vol', c.v.preHot)} at ${c.ok ? r(c.grav.pre, 3) : '–'}.</p>`,
-      inputs: bdIn(b, 'preboil', 'vol', 'Pre-boil volume (hot)') + bdIn(b, 'preboil', 'sg', 'Pre-boil gravity', { ph: c.ok ? r(c.grav.pre, 3) : '' }) },
+    { id: 'sparge', title: 'Lauter and batch sparge', body: `<ol class="steps"><li>At the end of the mash, vorlauf until clear and drain the first runnings into the kettle.</li><li>Add <b>${fmtU('vol', c.v.sparge)}</b> sparge water at <b>${fmtU('temp', +b.mash.spargeC, 0)}</b> with the sparge salts, stir well, rest 10 min.</li><li>Vorlauf and drain completely.</li></ol><h3>Sparge salts</h3>${saltList('sparge')}${fw.length ? `<h3>First wort hops</h3><ul class="plain">${fw.map(hopRow).join('')}</ul>` : ''}<p class="soft">Target pre-boil: ${fmtU('vol', c.v.preHot)} at ${c.ok ? r(c.grav.pre, 3) : '–'}.</p>${runningsNote(b)}`,
+      inputs: bdIn(b, 'sparge', 'pH', 'Last runnings pH (optional)') + bdIn(b, 'sparge', 'sg', 'Last runnings gravity (optional)') + bdIn(b, 'preboil', 'vol', 'Pre-boil volume (hot)') + bdIn(b, 'preboil', 'sg', 'Pre-boil gravity', { ph: c.ok ? r(c.grav.pre, 3) : '' }) },
     { id: 'boil', title: `Boil, ${r(bm, 0)} min`, body: `${timer('boil', bm, 'Boil')}<h3>Hop additions</h3>${ev.length ? `<ul class="plain">${ev.map(x => hopRow(x.h)).join('')}</ul>` : '<p class="soft">No boil hops.</p>'}<p class="soft">Alerts sound at each addition while the app is open; the screen is kept on during timers where supported.</p>`, inputs: '' },
     { id: 'knockout', title: 'Flame out', body: `<p>Measure the hot volume. Target <b>${fmtU('vol', c.v.postHot)}</b>.</p>${wp.length ? `<h3>Whirlpool hops</h3><ul class="plain">${wp.map(hopRow).join('')}</ul>` : ''}`, inputs: bdIn(b, 'knockout', 'vol', 'Post-boil volume (hot)') },
     { id: 'chill', title: 'Chill', body: `<p>Chill to <b>${fmtU('temp', pitchT, 0)}</b> or slightly below${k.strain ? ` (${esc(k.strain.name)}: ${k.strain.tempC[0]}–${k.strain.tempC[1]} °C)` : ''}. Transfer to the sanitised fermenter.</p>`, inputs: bdIn(b, 'chill', 'temp', 'Wort temperature') },
@@ -1472,6 +1481,8 @@ V.equipment = {
         <label class="wide">Default source${sel('eq.waterSource', [['ro', 'RO water (home 5-stage)'], ['di', '18 MΩ·cm DI'], ['custom', 'Tap or custom profile']], e.waterSource)}</label></div>
         <h3 style="margin-top:14px">Tap or custom profile, <i>c</i><sub><i>k</i>,0</sub></h3><p class="soft">From a lab report. RO and DI are taken as zero ions. Used when a batch's source is "Tap or custom profile".</p>
         <div class="fields">${['Ca', 'Mg', 'Na', 'Cl', 'SO4'].map(k => fld(IONLAB[k], 'eq.custom.' + k, 'num', { u: 'mg/L' })).join('')}${fld(sym('Alkalinity', '<i>A</i>'), 'eq.custom.alk', 'num', { u: 'ppm CaCO₃' })}${fld(sym('pH', 'pH<sub>s</sub>'), 'eq.custom.pH', 'num')}</div>
+        <h3 style="margin-top:14px">Calcium chloride</h3><p class="soft">Sets the grams weighed. Share of CaCl₂·2H₂O in the product; default 100 %. Food-grade product can be 75–80 %. A label that states anhydrous CaCl₂ is divided by 0.755 first: 77 % anhydrous is 102 % here.</p>
+        <div class="fields">${fld(sym('Purity as CaCl₂·2H₂O', '<i>y</i>'), 'eq.caclPct', 'num', { u: '%', d: 0 })}</div>
       </section>
       <section class="card"><h2>Equipment description</h2><p class="soft">For reference only; not used in any calculation.</p><div class="fields">
       <label class="wide">Mash tun${inp('eq.mashTun', 'text')}</label><label>Lautering${sel('eq.sparge', [['Batch sparge', 'Batch sparge']], e.sparge)}</label>
@@ -1490,7 +1501,7 @@ V.equipment = {
 const KINDS = [['base', 'Base / kilned'], ['crystal', 'Crystal / caramel'], ['roast', 'Roasted'], ['acid', 'Acidulated'], ['adjunct', 'Adjunct']];
 V.malts = {
   html() {
-    return `<div class="head"><div><h1>Malt library</h1><p class="soft" style="margin:6px 0 0">pHᵢ⁰ is the distilled-water mash pH; bᵢ the buffering capacity in mEq/(kg·pH). Estimates are derived from type and color; measured values replace them.</p></div><button class="pri" data-act="addMalt">Add malt</button></div>
+    return `<div class="head"><div><h1>Malt library</h1><p class="soft" style="margin:6px 0 0">pHᵢ⁰ is the distilled-water mash pH; bᵢ the buffering capacity in mEq/(kg·pH). Defaults come from a published titration table by type and color; measured values replace them.</p></div><button class="pri" data-act="addMalt">Add malt</button></div>
     <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Type</th><th>Color [°L]</th><th>Extract [ppg]</th><th>pHᵢ⁰</th><th>bᵢ</th><th>Lactic [%]</th><th>Also sold as / substitutes</th><th>Source</th><th></th></tr></thead><tbody>
     ${S.malts.map((m, i) => `<tr><td>${inp(`malts.${i}.name`, 'text', { aria: 'Name' })}</td>
       <td><select data-act="kind" data-i="${i}" aria-label="Type">${KINDS.map(([v, t]) => `<option value="${v}" ${v === m.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
@@ -1498,7 +1509,7 @@ V.malts = {
       <td>${inp(`malts.${i}.pHDI`, 'num', { d: 2, step: '0.01', aria: 'pH DI' })}</td><td>${inp(`malts.${i}.b`, 'num', { d: 0, aria: 'Buffer' })}</td>
       <td>${m.kind === 'acid' ? inp(`malts.${i}.acidPct`, 'num', { d: 1, aria: 'Lactic acid percent' }) : ''}</td>
       <td>${inp(`malts.${i}.subs`, 'text', { aria: 'Also sold as or substitutes', cls: 'subs' })}</td>
-      <td>${m.src === 'est' ? '<span class="soft">Estimate</span>' : `<span class="tag">Measured</span> <button class="ghost" data-act="estMalt" data-i="${i}">Re-estimate</button>`}</td>
+      <td>${m.src === 'est' ? `<span class="soft">${{ table: 'Water, Table 9', near: 'Not in Table 9; nearest value', none: 'No source' }[C.maltBasis(m.kind, +m.L || 0)]}</span>` : `<span class="tag">Measured</span> <button class="ghost" data-act="estMalt" data-i="${i}">Use default</button>`}</td>
       <td><button class="x" data-act="delMalt" data-i="${i}" aria-label="Remove ${esc(m.name)}">×</button></td></tr>`).join('')}
     </tbody></table></div>
     <p class="soft" style="margin-top:10px">For acidulated malt the lactic acid is counted separately and the malt itself is treated like a pale base malt. Default 3 %: Weyermann states 1 to 2 %, but titrations by Troester (315 and 358 mEq/kg to pH 5.7) correspond to about 3 %.</p></section>`;
@@ -1532,7 +1543,7 @@ const EQ_LIST = [
   ['trim', 'Δ<i>n</i><sub>a</sub> = <i>β</i>(pH<sub>m,meas</sub> − pH<sub>t</sub>) / <i>f</i><sub>a</sub>,&nbsp; <i>β</i> = −∂<i>F</i>/∂pH<sub>m</sub>'],
   ['base', '<i>n</i><sub>soda</sub> = −<i>F</i> / [1 + <i>q</i>(pH<sub>t</sub>)],&nbsp; <i>n</i><sub>lime</sub> = −<i>F</i> / (2 − 2/3.5)'],
   // Salts
-  ['ion', '<i>c</i><sub><i>k</i></sub> = <i>c</i><sub><i>k</i>,0</sub> + Σ<sub><i>l</i></sub> <i>φ</i><sub><i>kl</i></sub><i>w</i><sub><i>l</i></sub> / <i>V</i><sub>tot</sub>,&nbsp; <i>φ</i><sub><i>kl</i></sub> = 1000 <i>ν</i><sub><i>kl</i></sub><i>M</i><sub><i>k</i></sub> / <i>M</i><sub><i>l</i></sub>'],
+  ['ion', '<i>c</i><sub><i>k</i></sub> = <i>c</i><sub><i>k</i>,0</sub> + Σ<sub><i>l</i></sub> <i>φ</i><sub><i>kl</i></sub><i>y</i><sub><i>l</i></sub><i>w</i><sub><i>l</i></sub> / <i>V</i><sub>tot</sub>,&nbsp; <i>φ</i><sub><i>kl</i></sub> = 1000 <i>ν</i><sub><i>kl</i></sub><i>M</i><sub><i>k</i></sub> / <i>M</i><sub><i>l</i></sub>'],
   ['lsq', 'min<sub><i>w</i> ≥ 0</sub> Σ<sub><i>k</i></sub> [(<i>c</i><sub><i>k</i></sub> − <i>c</i><sub><i>k</i></sub><sup>*</sup>) / max(<i>c</i><sub><i>k</i></sub><sup>*</sup>, 10)]<sup>2</sup>'],
   // Strike water and calibration
   ['strike', '<i>T</i><sub>s</sub> = (0.2 / <i>θ</i><sub>q</sub>)(<i>T</i><sub>m</sub> − <i>T</i><sub>g</sub>) + <i>T</i><sub>m</sub> + Δ<i>T</i><sub>tun</sub>'],
@@ -1628,9 +1639,10 @@ const NOM = [
   ['<i>V</i><sub>pc</sub>', `post-boil volume, cooled (gal in eq ${eqNo('eff')}; L in eqs ${eqNo('tin')}, ${eqNo('rag')})`, 'gal or L'],
   ['<i>V</i><sub>tot</sub>, <i>V</i><sub>m</sub>, <i>V</i><sub>sp</sub>', `total, mash and sparge water (gal in eq ${eqNo('vtot')}; L in eqs ${eqNo('zw')}, ${eqNo('zsalt')}, ${eqNo('ion')})`, 'gal or L'],
   ['<i>V</i><sub>s</sub>, <i>V</i><sub>sl</sub>', 'starter volume; slurry volume', 'L; mL'],
-  ['<i>w</i><sub><i>l</i></sub>', 'mass of salt <i>l</i>', 'g'],
+  ['<i>w</i><sub><i>l</i></sub>', 'mass of salt <i>l</i> as weighed', 'g'],
   ['<i>w</i><sub>lac</sub>', 'lactic acid mass fraction of acidulated malt', '–'],
   ['<i>x</i>', 'inoculation', '10<sup>9</sup> cells g<sup>−1</sup>'],
+  ['<i>y</i>, <i>y</i><sub><i>l</i></sub>', 'mass fraction of salt <i>l</i> in the product weighed (calcium chloride: Equipment; other salts: 1)', '–'],
   ['<i>Z</i><sub><i>j</i></sub>', 'protons taken up by component <i>j</i> (+ = taken up)', 'mEq'],
   ['<i>α</i><sub><i>j</i></sub>', 'α-acid mass fraction of hop addition <i>j</i>', '–'],
   ['<i>α</i><sub>1</sub>, <i>α</i><sub>2</sub>', 'fractions of <i>C</i><sub>T</sub> as HCO<sub>3</sub><sup>−</sup> and CO<sub>3</sub><sup>2−</sup>', '–'],
@@ -1645,10 +1657,10 @@ const NOM = [
 const ASSUMPTIONS = [
   `Mash pH refers to a sample cooled to 25 °C. Temperature effects on dissociation constants are neglected.`,
   `The mash is closed to CO<sub>2</sub> exchange. Carbonate constants: p<i>K</i><sub>1</sub> = 6.35, p<i>K</i><sub>2</sub> = 10.33 at 25 °C.${cite('crc')}`,
-  `Each malt buffers linearly about its distilled-water mash pH (eq ${eqNo('zmalt')}). Default pH<sub><i>i</i></sub><sup>0</sup> and <i>b</i><sub><i>i</i></sub> are color-based estimates without a traced source for their coefficients. Published pH<sub><i>i</i></sub><sup>0</sup> values differ from them by up to about 0.4, most for Munich, melanoidin and some caramel malts;${cite('troesterPH', 'riffe')} measured values replace them.`,
+  `Each malt buffers linearly about its distilled-water mash pH (eq ${eqNo('zmalt')}). Default pH<sub><i>i</i></sub><sup>0</sup> and <i>b</i><sub><i>i</i></sub> are the means at each malt color in Table 9 (ch. 5, p. 87),${cite('palmerWater')} interpolated linearly between colors; outside the tabulated colors the nearest value is used, and adjuncts carry a working value without a source. Samples of one type differ: pale base malt spans 5.49–5.80 in the same chapter, so a mash pH reading decides;${cite('palmerWater', 'troesterPH', 'riffe')} measured values replace them.`,
   `Ca<sup>2+</sup> and Mg<sup>2+</sup> act through the empirical Kolbach factors 3.5 and 7 (eq ${eqNo('zsalt')}).${cite('kolbach', 'delange')}`,
   `Acid dissociation: lactic acid p<i>K</i><sub>a</sub> 3.86; phosphoric acid p<i>K</i><sub>a</sub> 2.15, 7.20, 12.35. Tabulated values differ by at most 0.03.${cite('crc')}`,
-  `Ion concentrations from salts assume complete dissolution in the total water (eq ${eqNo('ion')}).`,
+  `Ion concentrations from salts assume complete dissolution in the total water (eq ${eqNo('ion')}). Calcium chloride takes up water and food-grade product can hold 75–80 % CaCl<sub>2</sub>·2H<sub>2</sub>O (ch. 7, p. 151);${cite('palmerWater')} its purity is an Equipment input.`,
   `Gravity and volume relations (eqs ${eqNo('vpost')}–${eqNo('srm')}, ${eqNo('eff')}, ${eqNo('boil')}) use US customary units internally; stored values are SI and converted for display.`,
   `Grain heat capacity is taken as 0.2 qt of water per lb of grain (eq ${eqNo('strike')}), equivalent to the mass-ratio form 0.4/<i>R</i>.${cite('palmerHTB')}`,
   `Eq ${eqNo('ragU')} is a continuous fit to Rager’s tabulated utilization,${cite('rager')} as given in the Hops FAQ, which does not name the author of the fit.${cite('hopsFaq')} Whirlpool and dry-hop additions contribute no IBU; first-wort additions count as the full boil.`,
@@ -1656,7 +1668,7 @@ const ASSUMPTIONS = [
   `Pitch rates: 0.35 (manufacturer minimum, fresh ale yeast), 0.75 (ale), 1.0 (ale, OG ≥ 1.060), 1.5 (lager), 2.0 (lager, OG ≥ 1.060) × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>.${cite('whiteZ', 'bfPitch')}`,
   `Liquid yeast: 100 × 10<sup>9</sup> cells per pack at manufacture, viability falling linearly by 0.7 % per day.${cite('bfPitch')} Dry yeast: 10 × 10<sup>9</sup> cells g<sup>−1</sup>, dose range from the producer’s data sheet. Slurry: 1 × 10<sup>9</sup> cells mL<sup>−1</sup> unless entered.`,
   `Starter growth on a stir plate and without agitation follows Troester;${cite('troesterGrow')} the shaken value 0.62 and the factor 2.727 g of dry malt extract per gravity point per liter (eq ${eqNo('dme')}) are from BrewUnited.${cite('brewUnited')} Growth is applied per gram of dry malt extract, where Troester uses grams of extract, so growth reads about 5 % high; results carry about ±15 %. Step times of 24 h (stir plate), 36 h (shaken) and 48 h (no agitation) are working estimates without a traced source.`,
-  `Style water ranges are flavor heuristics, not derivations.${cite('palmerWater')}`,
+  `Ion ranges per style family are Brew lab defaults: working values, not a published table.`,
 ];
 
 V.method = {
@@ -1680,7 +1692,7 @@ V.method = {
       ${eqs('dose', 'trim', 'base')}
     </section>
     <section class="card"><h2>4. Salt additions</h2>
-      <p>Resulting ion concentrations are linear in the salt masses (eq ${eqNo('ion')}). Salt masses minimize the relative squared deviation from the targets (eq ${eqNo('lsq')}), solved exactly by checking every subset of the allowed salts.</p>
+      <p>Resulting ion concentrations are linear in the salt masses (eq ${eqNo('ion')}). Salt masses minimize the relative squared deviation from the targets (eq ${eqNo('lsq')}), solved exactly by checking every subset of the allowed salts. An ion without a target is left out of the sum.</p>
       ${eqs('ion', 'lsq')}
       <div class="scroll"><table><thead><tr><th>Salt</th><th>φ [mg g<sup>−1</sup>]</th></tr></thead><tbody>${C.SALTS.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="num">${Object.entries(s.phi).map(([k, v]) => `${IONLAB[k] || 'OH⁻'} ${r(v, 0)}`).join(', ')}</td></tr>`).join('')}</tbody></table></div>
     </section>
@@ -1693,7 +1705,7 @@ V.method = {
       ${eqs('cells', 'plato', 'viab', 'dme', 'grow', 'gx', 'dry', 'aa')}
     </section>
     <section class="card"><h2>7. Style water guidance</h2>
-      <p>Ranges per style family for the finished brewing water (mash plus sparge), shown as shaded bands behind the resulting-water bars.${cite('palmerWater')} Sulfate accentuates dry, firm hop bitterness; chloride accentuates malt body and roundness; Ca<sup>2+</sup> of about 50 mg L<sup>−1</sup> or more supports mash enzymes, clarity, oxalate removal and flocculation. "Use these targets" sets mid-range values that satisfy the SO<sub>4</sub><sup>2−</sup>:Cl<sup>−</sup> range, with Mg<sup>2+</sup> 5 and Na<sup>+</sup> 10 mg L<sup>−1</sup>.</p>
+      <p>Ranges per style family for the finished brewing water (mash plus sparge), shown as shaded bands behind the resulting-water bars. The ion ranges are Brew lab defaults, not a published table. The mash pH range 5.2–5.6 applies to all families (ch. 7);${cite('palmerWater')} the default target of 5.4 is its middle, an app setting. Sulfate accentuates dry, firm hop bitterness; chloride accentuates malt body and roundness; Ca<sup>2+</sup> of about 50 mg L<sup>−1</sup> or more supports mash enzymes, clarity, oxalate removal and flocculation. Targets follow the style at mid-range within the SO<sub>4</sub><sup>2−</sup>:Cl<sup>−</sup> range; Mg<sup>2+</sup> and Na<sup>+</sup> have no default target, so Epsom salt and table salt are added only when one is entered.</p>
       <div class="scroll"><table class="style"><thead><tr><th>Family</th><th>Examples</th><th class="n">Ca²⁺</th><th class="n">Cl⁻</th><th class="n">SO₄²⁻</th><th class="n">SO₄²⁻:Cl⁻</th><th class="n">Mash pH</th></tr></thead><tbody>
       ${Styles.FAMILIES.map(f => `<tr><td>${esc(f.name)}</td><td class="soft">${esc(f.examples)}</td>${['Ca', 'Cl', 'SO4'].map(k => `<td class="n num">${f.r[k][0]}–${f.r[k][1]}</td>`).join('')}<td class="n num">${f.r.ratio[0]}–${f.r.ratio[1]}</td><td class="n num">${f.r.pH[0].toFixed(1)}–${f.r.pH[1].toFixed(1)}</td></tr>`).join('')}
       </tbody></table></div>

@@ -54,6 +54,11 @@ test('style families: ranges ordered, targets inside ranges, style names mapped'
     for (const k of ['Ca', 'Cl', 'SO4', 'ratio', 'pH']) assert.ok(f.why[k], `${f.id} reason ${k}`);
     const t = S.targets(f);
     for (const k of ['Ca', 'Cl', 'SO4']) assert.ok(t[k] >= f.r[k][0] && t[k] <= f.r[k][1], `${f.id} target ${k}`);
+    assert.deepStrictEqual(f.r.pH, [5.2, 5.6]); assert.strictEqual(+S.mid(f.r.pH).toFixed(2), 5.4);
+    assert.ok(t.Mg === '' && t.Na === '', `${f.id}: no default Mg²⁺ or Na⁺ target`);
+    // Gypsum and calcium chloride alone keep every ion inside the family's range.
+    const p = C.profile({}, C.solveSalts(t, {}, ['gyp', 'cacl', 'eps', 'nacl'], 28.4), 28.4);
+    for (const k of ['Ca', 'Cl', 'SO4']) assert.ok(p[k] >= f.r[k][0] && p[k] <= f.r[k][1], `${f.id} result ${k} ${p[k]}`);
     const ratio = t.SO4 / t.Cl;
     assert.ok(ratio >= f.r.ratio[0] - 0.05 && ratio <= f.r.ratio[1] + 0.05, `${f.id} ratio ${ratio}`);
   }

@@ -25,7 +25,7 @@ test('dry yeast: maker dose, or cells needed with the sprinkle loss', () => {
 
 test('liquid packs follow the maker rule', () => {
   const pp = c => Y.packById('pp').goodFor({ kind: 'ale', sg: 1.050, volL: V5, pitchC: 18.3, ...c });
-  assert.deepStrictEqual([pp({}), pp({ pitchC: 10 }), pp({ sg: 1.075 }), pp({ sg: 1.075, pitchC: 10 }), pp({ volL: 2 * V5 })], [1, 2, 2, 3, 2]);
+  assert.deepStrictEqual([pp({}), pp({ pitchC: 10 }), pp({ sg: 1.075 }), pp({ sg: 1.075, pitchC: 10 }), pp({ volL: 2 * V5 }), pp({ volL: 24 }), pp({ pitchC: 16.11 }), pp({ pitchC: 16.7 })], [1, 2, 2, 3, 2, 1, 2, 1]);
   const wy = c => Y.packById('wy').goodFor({ kind: 'ale', sg: 1.050, volL: V5, pitchC: 18.3, ...c });
   assert.deepStrictEqual([wy({}), wy({ sg: 1.060 }), wy({ pitchC: 13 }), wy({ kind: 'lager' })], [1, null, null, null]);
   assert.strictEqual(Y.packById('other').goodFor({}), null);

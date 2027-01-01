@@ -44,15 +44,22 @@
 
   // Liquid packs. cellsB = viable cells in one pack [B]. goodFor(ctx) = packs for the batch by the maker's own rule,
   // or null when the maker gives none and the cell count decides. ctx: { kind, sg, volL, pitchC }.
-  // White Labs: 7.5 × 10⁶ cells/mL from one pouch in 19 L (142 B); double below 61 °F or from 18 °P, triple for both.
+  // White Labs: label and calculator (yeastman.com). One pouch (150.5 B) per 20 L; two at 61 °F and below or from 18 °P;
+  // three for both. Volume rounds to the nearest pouch, then pouches are added up to the calculator's lowest rate.
   // Wyeast: at least 100 B; one pack for 19 L of ale below 1.060 pitched at 65 °F or warmer.
   // Other packs: about 100 B (Y p. 140).
   const GAL5 = 5 * 3.785412;
   const batches5 = volL => Math.max(1, Math.ceil(volL / GAL5 - 0.1)); // up to 10 % over 5 gal still counts as one (app setting)
-  const C61F = 16.1, C65F = 18.3;
+  const C61F = 16.11, C65F = 18.3;
+  const WL_MIN = [0.37, 0.64, 0.96]; // 10⁶ cells/(mL·°P) for one, two, three pouches per 20 L
+  function pouches({ volL, sg, pitchC }) {
+    const P = plato(sg), temp = pitchC <= C61F + 0.01 ? 2 : 1, min = WL_MIN[temp - 1 + (P >= 18)];
+    let n = Math.max(1, Math.round(volL / 20 * temp));
+    while (150.5 * n / volL / P < min) n++;
+    return n;
+  }
   const PACKS = [
-    { id: 'pp', name: 'White Labs PurePitch Next Generation', cellsB: 142, viab: 0.95, date: 'bestBy',
-      goodFor: c => batches5(c.volL) * (1 + (c.pitchC < C61F - 0.05) + (plato(c.sg) >= 18)) },
+    { id: 'pp', name: 'White Labs PurePitch Next Generation', cellsB: 150.5, viab: 0.95, date: 'bestBy', goodFor: pouches },
     { id: 'wy', name: 'Wyeast Activator', cellsB: 100, viab: 1, date: 'mfgDate',
       goodFor: c => c.kind === 'ale' && c.sg < 1.060 && c.pitchC >= C65F - 0.05 ? batches5(c.volL) : null },
     { id: 'other', name: 'Other liquid pack', cellsB: 100, viab: 1, date: 'mfgDate', goodFor: () => null },

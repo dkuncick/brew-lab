@@ -80,3 +80,17 @@ test('slurry: 14 days and 90 % viability', () => {
 });
 
 test('apparent attenuation', () => near(Y.apparentAttenuation(1.060, 1.015), 75, 1e-9, 'AA'));
+
+test('fermentation schedule: defaults, rest gravity, entries and fridge numbers', () => {
+  const F = f => (f - 32) / 1.8, wlp004 = Y.STRAINS.find(x => x.id === 'wlp004');
+  const t = Y.temps(wlp004, 'ale', F(65)), d = Y.schedule(t, {}, 1.050, wlp004.att);
+  // Mean attenuation 71.5 %: FG 1.01425, one third of the drop left at 1.0262
+  assert.deepStrictEqual(Y.fridgeParams(d), { pitch: '65', hold: '65', ramp: '24', rise: '5', rest: '48', crash: '35', sg: '1.026', brix: '0' });
+  assert.deepStrictEqual(Y.scheduleErrors(d), []);
+  const s = Y.schedule(Y.temps(null, 'ale', F(66)), { pitchC: F(63), rampH: 36, restSG: 1.02, restBrix: 9.1, riseC: 0, restH: 24, crashC: F(38) }, null, null);
+  assert.deepStrictEqual(Y.fridgeParams(s), { pitch: '63', hold: '66', ramp: '36', rise: '0', rest: '24', crash: '38', sg: '1.020', brix: '9.1' });
+  assert.strictEqual(Y.schedule(t, {}, null, wlp004.att).restSG, null, 'no original gravity: no default');
+  assert.strictEqual(Y.schedule(t, {}, 1.05, [null, 75]).restSG, 1.025, 'attenuation given as a maximum only');
+  for (const [e, name] of [[{ pitchC: F(20) }, 'pitch temperature'], [{ riseC: 30 }, 'rest rise'], [{ riseC: -1 }, 'rest rise'], [{ rampH: 0 }, 'ferment ramp time'], [{ crashC: F(31) }, 'cold crash temperature'], [{ restSG: 1026 }, 'rest start gravity']])
+    assert.deepStrictEqual(Y.scheduleErrors(Y.schedule(t, e, 1.05, null)), [name]);
+});

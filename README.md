@@ -62,7 +62,7 @@ Bump `APP_VERSION` in `site/app/app.js` and `VERSION` in `site/app/sw.js` togeth
 
 ### Rules
 
-- No secrets in this repository. The Google client ID is public by design. A Home Assistant token will be entered in the app and kept on the device only.
+- No secrets in this repository. The Google client ID is public by design. The Home Assistant address and webhook ID for Send to fridge are entered in the app and kept on the device only.
 - No IP addresses, hostnames or home address in committed files.
 - Brew data lives in Google Drive, not here.
 

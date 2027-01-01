@@ -129,6 +129,17 @@ const srv = http.createServer((q, s) => {
   await p.click('[data-act=sendFridge]'); await p.click('dialog .yes');
   const sent = await p.evaluate(() => window.opened); assert.strictEqual(sent.length, 1); assert.match(sent[0], /fridge\.test\/api\/webhook\/.*ramp=36.*sg=1\.027/);
 
+  // Brix log: raw values, marks, and a final gravity from the gravity box only
+  await go('yeast'); await fill('[data-k="b.ferm.sched.restBrix"]', '9.1'); await go('ferment');
+  await p.clock.install(); const read = async (day, bx) => { await p.clock.setSystemTime(new Date(2027, 0, day, 9)); await p.fill('#fg-bx', bx); await p.click('[data-act=fermAdd]'); };
+  for (const [d, x] of [[3, '12.4'], [4, '9.1'], [5, '7.2'], [6, '7.2'], [7, '7.2']]) await read(d, x);
+  const rows = async () => (await p.locator('section:has(#fg-bx) tbody tr').allInnerTexts()).map(x => x.replace(/\s+/g, ' '));
+  let l = await rows(); assert.deepStrictEqual(l.map(x => [/12\.4 °Bx|9\.1 °Bx|7\.2 °Bx/.test(x), /rest value reached/.test(x), /same 3 days in a row/.test(x)]), [[true, false, false], [true, true, false], [true, false, false], [true, false, false], [true, false, true]]);
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'readings: no sideways scroll');
+  await p.fill('#fg-bx', '55'); await p.click('[data-act=fermAdd]'); assert.strictEqual((await rows()).length, 5, 'Brix above 40 refused');
+  await p.fill('#fg-bx', '7.2'); await p.click('[data-act=fermFinal]'); assert.strictEqual((await rows()).length, 5, 'Brix alone is not a final gravity');
+  await p.fill('#fg-sg', '1.014'); await p.click('[data-act=fermFinal]'); l = await rows(); assert.strictEqual(l.length, 7); assert.match(await txt('#ylog'), /1\.014/);
+
   // Malt library: the default pH follows the color at once
   await go('malts'); const ph = await p.inputValue('[data-k="malts.1.pHDI"]'); await fill('[data-k="malts.1.L"]', '9');
   assert.notStrictEqual(await p.inputValue('[data-k="malts.1.pHDI"]'), ph);

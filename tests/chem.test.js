@@ -87,4 +87,5 @@ test('service worker cache version follows the app version', () => {
   const sw = fs.readFileSync(path.join(__dirname, '../site/app/sw.js'), 'utf8');
   const v = app.match(/APP_VERSION = '([^']+)'/)[1];
   assert.ok(sw.includes(`const VERSION = 'brewlab-${v}'`), 'bump VERSION in sw.js together with APP_VERSION in app.js');
+  assert.strictEqual(app.match(/NEWS = \{ version: '([^']+)'/)[1], v, 'write a new NEWS line in app.js for each version');
 });

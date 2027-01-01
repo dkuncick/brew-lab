@@ -10,7 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.15.1';
+// One line on what changed, shown once after an update. Written anew with each version (a test checks this).
+const NEWS = { version: '1.15.1', text: 'New: this note appears after each update. Water, step 4: the last column now reads “vs target”.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -384,6 +386,7 @@ function render() {
   welcome();
   const nx = PLAN_NEXT[view];
   $('#view').innerHTML = riskBanner() + V[view].html() + (nx && b ? `<div class="row nextrow noprint"><button class="pri" onclick="location.hash='${nx[0]}'">Next: ${nx[1]} →</button></div>` : '');
+  if (newsDue()) $('#view').prepend(newsNote());
   syncLabel(); const ib = $('#install'); if (ib) ib.hidden = ENV.standalone;
   V[view].after?.();
   refresh();
@@ -513,6 +516,7 @@ const ACT = {
   hideRisk() { riskHidden = true; render(); },
   continueBrowser() { sess.set('browser'); render(); },
   skipDrive() { sess.set('skipDrive'); render(); },
+  closeNews() { Store.setLocal('newsSeen', APP_VERSION); $('.news')?.remove(); },
   async copyUrl() { try { await navigator.clipboard.writeText(APP_URL); toast('App address copied'); } catch (e) { toast(APP_URL); } },
   async connect() {
     try {
@@ -726,7 +730,7 @@ V.water = {
       $('#saltOut').innerHTML = `<div class="scroll"><table class="pm">${rows.length ? `<thead><tr><th>Salt</th><th class="n">Total</th><th class="n">Mash</th><th class="n">Sparge</th></tr></thead><tbody>${rows.map(s => `<tr><td>${esc(s.name)} <span class="soft">${s.formula}</span></td><td class="n"><b>${r(c.salts[s.id], 1)} g</b></td><td class="n">${r(c.mashS[s.id], 1)} g</td><td class="n">${r(c.spS[s.id], 1)} g</td></tr>`).join('')}</tbody>
         <tfoot><tr><td class="soft">Water</td><td class="n soft">${fmtU('vol', c.v.total)}</td><td class="n soft">${fmtU('vol', c.v.mash)}</td><td class="n soft">${fmtU('vol', c.v.sparge)}</td></tr></tfoot>` : `<tbody><tr><td class="soft">No salts needed for these targets.</td></tr></tbody>`}</table></div>
         <h3 style="margin-top:14px">Result versus target <span class="soft" style="font:500 var(--fs-small) Barlow">(all water, mg/L)</span></h3>
-        <div class="scroll"><table class="pm"><thead><tr><th>Ion</th><th class="n">Target</th><th class="n">Result</th><th class="n">Δ</th></tr></thead><tbody>${res}
+        <div class="scroll"><table class="pm"><thead><tr><th>Ion</th><th class="n">Target</th><th class="n">Result</th><th class="n">vs target</th></tr></thead><tbody>${res}
         <tr><td>SO₄²⁻ : Cl⁻</td><td class="n">${isFinite(ratT) ? r(ratT, 2) : '–'}</td><td class="n">${isFinite(ratR) ? r(ratR, 2) : '–'}</td><td></td></tr></tbody></table></div>
         <div id="ions" style="margin-top:12px"></div><p class="soft" id="ratio"></p>`;
       const fam = c.family, band = k => fam ? (fam.r[k] || Styles.CAPS[k]) : null;
@@ -1744,7 +1748,19 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
 }
 
+// ---------- Update note ----------
+// Stays at the top of every page until closed. The version last acknowledged is kept on this device only.
+// A new installation (no data yet) has nothing to compare with, so it starts without the note.
+function newsNote() {
+  const el = document.createElement('div');
+  el.className = 'news noprint'; el.setAttribute('role', 'status');
+  el.innerHTML = `<span><b>Updated to ${APP_VERSION}.</b> ${esc(NEWS.text)}</span><button data-act="closeNews">Close</button>`;
+  return el;
+}
+const newsDue = () => Store.getLocal('newsSeen', null) !== APP_VERSION;
+
 // ---------- Boot ----------
+if (!Store.getLocal('newsSeen', null) && !Store.keys().length) Store.setLocal('newsSeen', APP_VERSION);
 load(); render();
 // Launch splash: name, purpose and a pulsing pint until tapped; the beer then fills and the app
 // opens. Skipped when the app was in use within the last 30 min (removed by an inline script before

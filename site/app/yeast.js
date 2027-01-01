@@ -180,8 +180,10 @@
   // Expected FG: middle of the maker's attenuation range. og may be null; then the rest gravity stays empty.
   const SCHED_DEF = { rampH: 24, riseC: 5 / 1.8, restH: 48, crashC: 3 / 1.8 };
   const entry = v => v !== '' && v != null && isFinite(v) ? +v : null;
+  // Below MIN_OG the grain bill is taken as unfinished (app setting): no default.
+  const MIN_OG = 1.020;
   function restStartSG(og, att) {
-    if (!(og > 1) || !att) return null;
+    if (!(og >= MIN_OG) || !att) return null;
     const a = (att[0] == null ? att[1] : (att[0] + att[1]) / 2) / 100, drop = (og - 1) * a;
     return Math.round((og - drop * 2 / 3) * 1000) / 1000;
   }

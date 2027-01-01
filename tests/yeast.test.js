@@ -90,6 +90,9 @@ test('fermentation schedule: defaults, rest gravity, entries and fridge numbers'
   const s = Y.schedule(Y.temps(null, 'ale', F(66)), { pitchC: F(63), rampH: 36, restSG: 1.02, restBrix: 9.1, riseC: 0, restH: 24, crashC: F(38) }, null, null);
   assert.deepStrictEqual(Y.fridgeParams(s), { pitch: '63', hold: '66', ramp: '36', rise: '0', rest: '24', crash: '38', sg: '1.020', brix: '9.1' });
   assert.strictEqual(Y.schedule(t, {}, null, wlp004.att).restSG, null, 'no original gravity: no default');
+  assert.strictEqual(Y.schedule(t, {}, 1.002, wlp004.att).restSG, null, 'unfinished grain bill: no default');
+  assert.strictEqual(Y.fridgeParams(Y.schedule(t, {}, 1.002, wlp004.att)).sg, '0');
+  assert.ok(Y.schedule(t, {}, 1.020, wlp004.att).restSG > 1);
   assert.strictEqual(Y.schedule(t, {}, 1.05, [null, 75]).restSG, 1.025, 'attenuation given as a maximum only');
   for (const [e, name] of [[{ pitchC: F(20) }, 'pitch temperature'], [{ riseC: 30 }, 'rest rise'], [{ riseC: -1 }, 'rest rise'], [{ rampH: 0 }, 'ferment ramp time'], [{ crashC: F(31) }, 'cold crash temperature'], [{ restSG: 1026 }, 'rest start gravity']])
     assert.deepStrictEqual(Y.scheduleErrors(Y.schedule(t, e, 1.05, null)), [name]);

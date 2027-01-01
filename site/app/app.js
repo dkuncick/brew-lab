@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.20.2';
+const APP_VERSION = '1.20.3';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.20.2', text: 'Phone: full malt names on Recipe, and the current page stays in view in the tab bar. Water: salts are worked out without a tap. Shopping list: substitutes are folded.' };
+const NEWS = { version: '1.20.3', text: 'Yeast: “No strain” clears the strain with its pack tables, and no preparation shows until a form is chosen. The fermentation schedule boxes line up, and the rest gravity stays empty until the recipe has a real original gravity.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -79,7 +79,9 @@ function newBatch(name = 'New batch') {
   };
 }
 const newSched = () => ({ pitchC: '', rampH: '', restSG: '', restBrix: '', riseC: '', restH: '', crashC: '' });
-function newYeast() { return { v: 2, name: '', lab: '', lot: '', form: 'dry', kind: 'ale', strainId: '', mfgDate: '', bestBy: '', packs: 1, packType: 'other', packCellsB: 100, viabPct: '', rateId: 'auto', fermC: '', dry: { sachetG: 11.5, cellsPerG: 10, doseMin: '', doseMax: '', rehydC: '', method: 'rehydrate' }, slurry: { mL: '', harvested: '', concBpmL: 1, viabPct: '' }, starter: { use: false, steps: [], pitchTime: '18:00', crash: true }, log: { pitchC: '', pitchAt: '', activeAt: '', notes: '' } }; }
+function newYeast() { return { v: 3, name: '', lab: '', lot: '', form: '', kind: 'ale', strainId: '', mfgDate: '', bestBy: '', packs: 1, packType: 'other', packCellsB: 100, viabPct: '', rateId: 'auto', fermC: '', dry: { sachetG: 11.5, cellsPerG: 10, doseMin: '', doseMax: '', rehydC: '', method: 'rehydrate' }, slurry: { mL: '', harvested: '', concBpmL: 1, viabPct: '' }, starter: { use: false, steps: [], pitchTime: '18:00', crash: true }, log: { pitchC: '', pitchAt: '', activeAt: '', notes: '' } }; }
+// form is empty until chosen: no pack, sachet or starter cards. strainId: a listed strain, 'other' (entered by hand) or empty.
+const yName = y => (y.name || '').trim();
 const packTypeOf = lab => /wyeast/i.test(lab) ? 'wy' : /white\s*labs/i.test(lab) ? 'pp' : 'other';
 // A maker's pack rule is written for beer yeast; wild, wine and low-alcohol cultures use the cell count on the label.
 const packTypeFor = x => x.group && x.group !== 'beer' ? 'other' : packTypeOf(x.lab);
@@ -99,6 +101,9 @@ function upgradeYeast(y, planning) {
       if (+out.slurry.viabPct === 90) out.slurry.viabPct = '';
     } else if (out.packType === 'pp') out.packType = 'other'; // brewed batches keep the pack count they were planned with
   }
+  // Before 1.20.3 the form stayed on dry, or on the form of the last strain, with no strain set.
+  if (!(y.v >= 3) && planning && !out.strainId && !yName(out) && !(out.lab || '').trim() && !(+out.slurry.mL > 0)) Object.assign(out, { form: '', packType: 'other' });
+  out.v = 3;
   return out;
 }
 // Malts still on default values take the current defaults; measured values are never changed.
@@ -656,27 +661,34 @@ const strainById = id => Y.STRAINS.find(x => x.id === id) || null;
 const rangeP = a => a[0] == null ? `up to ${a[1]} %` : a[0] === a[1] ? `${a[0]} %` : `${a[0]}–${a[1]} %`;
 const strainLine = x => [x.tempC ? rangeT(x.tempC) : 'no temperature given', x.att ? rangeP(x.att) : 'no attenuation given', GROUP_NAME[x.group]].filter(Boolean).join(' · ');
 const findStrains = q => { const w = plain(q).split(/\s+/).filter(Boolean); return Y.STRAINS.filter(x => { const t = plain(`${x.name} ${x.lab} ${x.kind} ${GROUP_NAME[x.group] || ''}`); return w.every(k => t.includes(k)); }); };
-const PICK_OTHER = 'Other (enter below)';
-const pickText = b => strainById(b.yeast.strainId)?.name || PICK_OTHER;
+const PICK_NONE = 'No strain', PICK_OTHER = 'Other (enter below)';
+// Empty id with a name or a form: entered by hand before 'other' existed (1.20.3)
+const pickId = y => strainById(y.strainId) ? y.strainId : y.strainId || yName(y) || y.form ? 'other' : '';
+const pickText = b => ({ '': PICK_NONE, other: PICK_OTHER })[pickId(b.yeast)] ?? strainById(b.yeast.strainId).name;
 PICKERS.strainQ = {
   text: () => pickText(cur()),
   rows(q) {
-    const id = cur().yeast.strainId, hits = findStrains(q);
+    const id = pickId(cur().yeast), hits = findStrains(q);
     return {
-      html: pickRow('strainQ', '', !id, PICK_OTHER) + hits.map(x => pickRow('strainQ', x.id, x.id === id, `<b>${esc(x.name)}</b><span>${strainLine(x)}</span>`)).join('')
+      html: pickRow('strainQ', '', !id, PICK_NONE) + pickRow('strainQ', 'other', id === 'other', PICK_OTHER) + hits.map(x => pickRow('strainQ', x.id, x.id === id, `<b>${esc(x.name)}</b><span>${strainLine(x)}</span>`)).join('')
         + (hits.length ? '' : '<li class="none" role="presentation">No strain in the list matches.</li>'),
-      start: q && hits.length ? 1 : Math.max(0, q ? 0 : hits.findIndex(x => x.id === id) + 1),
+      start: q ? (hits.length ? 2 : 0) : id === 'other' ? 1 : id ? hits.findIndex(x => x.id === id) + 2 : 0,
     };
   },
   pick: id => pickStrain(id),
 };
 const strainPicker = () => pickField('strainQ', 'Fill from list', 'Name, number or maker');
 function pickStrain(id) {
-  const b = cur(), x = strainById(id);
-  if (id === b.yeast.strainId) return;
-  b.yeast.strainId = id;
-  if (x) Object.assign(b.yeast, { name: x.name, lab: x.lab, form: x.form, kind: x.kind, packType: packTypeFor(x) });
-  Object.assign(b.yeast.dry, x?.dose ? { doseMin: x.dose[0], doseMax: x.dose[1], rehydC: '25–29' } : { doseMin: '', doseMax: '', rehydC: '' });
+  const b = cur(), x = strainById(id), old = b.yeast;
+  if (id === pickId(old)) return;
+  if (x) {
+    Object.assign(old, { strainId: id, name: x.name, lab: x.lab, form: x.form, kind: x.kind, packType: packTypeFor(x) });
+    Object.assign(old.dry, x.dose ? { doseMin: x.dose[0], doseMax: x.dose[1], rehydC: '25–29' } : { doseMin: '', doseMax: '', rehydC: '' });
+  } else { // the strain goes with its pack, sachet, slurry and starter entries; temperature, rate, pitch time and log stay
+    const d = newYeast();
+    b.yeast = { ...d, strainId: id, fermC: old.fermC, rateId: old.rateId, log: old.log, starter: { ...d.starter, pitchTime: old.starter.pitchTime } };
+    if (yName(old)) toast(`Cleared “${yName(old)}”`, () => { b.yeast = old; save('batches/' + b.id); render(); });
+  }
   save('batches/' + b.id); render();
 }
 
@@ -746,7 +758,7 @@ V.recipe = {
         ${strainPicker()}
         <label class="wide">Strain${inp('b.yeast.name', 'text', { ph: 'e.g. SafAle S-04' })}</label>
         <label>Laboratory${inp('b.yeast.lab', 'text')}</label>
-        <label>Form${sel('b.yeast.form', YFORMS, b.yeast.form)}</label>
+        <label>Form${sel('b.yeast.form', [['', 'Not chosen'], ...YFORMS], b.yeast.form)}</label>
         <label>Type${sel('b.yeast.kind', [['ale', 'Ale'], ['lager', 'Lager']], b.yeast.kind)}</label>
       </div><p class="soft" style="margin-top:8px" id="ysum"></p><p style="margin:8px 0 0"><a href="#yeast">Pitch rate and starter on Yeast</a></p>
       </section>
@@ -772,7 +784,7 @@ V.recipe = {
     $('#rwarn').innerHTML = c.warn.map(w => `<div class="warn">${esc(w)}</div>`).join('');
     const rs = $('#rstatus');
     if (rs) {
-      const miss = [!(b.name || '').trim() || b.name.trim() === 'New batch' ? 'batch name' : null, !c.family ? 'style (Style family)' : null, !c.ok ? 'grain bill' : null, !b.hops.some(h => +h.g > 0) ? 'hops' : null, !b.yeast.name ? 'yeast strain' : null].filter(Boolean);
+      const miss = [!(b.name || '').trim() || b.name.trim() === 'New batch' ? 'batch name' : null, !c.family ? 'style (Style family)' : null, !c.ok ? 'grain bill' : null, !b.hops.some(h => +h.g > 0) ? 'hops' : null, !yName(b.yeast) ? 'yeast strain' : !b.yeast.form ? 'yeast form' : null].filter(Boolean);
       rs.classList.toggle('ok', !miss.length);
       rs.innerHTML = miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : '<b>✓ Recipe complete.</b> Water is next.';
     }
@@ -1071,13 +1083,13 @@ function yeastCalc(b) {
     if (d && pk.date === 'mfgDate' && out.days > Y.MAX_PACK_DAYS) out.stale = 'more than 6 months old';
     if (og && volL && !out.stale) out.makerPacks = pk.goodFor({ kind: y.kind, sg: og, volL, pitchC: out.t.pitch });
   }
-  else { out.sl = Y.slurryCheck(y.slurry.mL, y.slurry.concBpmL, y.slurry.viabPct, y.slurry.harvested, at); out.viab = out.sl.viab; out.src = out.sl.cells; }
-  out.useStarter = y.form !== 'dry' && y.starter.use && y.starter.steps.length > 0;
+  else if (y.form === 'slurry') { out.sl = Y.slurryCheck(y.slurry.mL, y.slurry.concBpmL, y.slurry.viabPct, y.slurry.harvested, at); out.viab = out.sl.viab; out.src = out.sl.cells; }
+  out.useStarter = !!y.form && y.form !== 'dry' && y.starter.use && y.starter.steps.length > 0;
   if (out.useStarter) out.st = Y.runStarter(out.src, y.starter.steps);
-  out.pitched = out.st ? out.st.cells : out.src;
-  out.eff = P && volL ? out.pitched / (volL * P) : null; // 10⁶ cells/(mL·°P) = B/(L·°P)
+  out.pitched = !y.form ? null : out.st ? out.st.cells : out.src;
+  out.eff = P && volL && out.pitched != null ? out.pitched / (volL * P) : null; // 10⁶ cells/(mL·°P) = B/(L·°P)
   out.packsNoStarter = out.makerPacks ?? (need && out.packB ? Math.ceil(need / (out.packB * Math.max(out.viab, 0.01))) : null);
-  out.enoughAsIs = !need ? null : y.form === 'dry' ? true : out.makerPacks != null ? (+y.packs || 0) >= out.makerPacks : out.src >= need * 0.95 && !out.sl?.tooOld && !out.sl?.tooWeak;
+  out.enoughAsIs = !need || !y.form ? null : y.form === 'dry' ? true : out.makerPacks != null ? (+y.packs || 0) >= out.makerPacks : out.src >= need * 0.95 && !out.sl?.tooOld && !out.sl?.tooWeak;
   out.enough = out.useStarter && need ? out.pitched >= need * 0.95 : out.enoughAsIs;
   out.tl = out.useStarter ? Y.timeline(at, y.starter.steps, y.starter.crash ? 24 : 0) : [];
   const ko = latest(b, 'knockout', 'sg')?.value, fg = latest(b, 'final', 'sg')?.value;
@@ -1087,12 +1099,13 @@ function yeastCalc(b) {
   return out;
 }
 function yeastSummary(b) {
-  const y = b.yeast; if (!y.name) return 'No strain selected.';
+  const y = b.yeast, name = yName(y), lab = (y.lab || '').trim(); if (!name) return 'No strain selected.';
+  if (!y.form) return `${name}: form not chosen.`;
   const k = yeastCalc(b);
-  if (y.form === 'dry') return `${y.name}: ${k.dry.n} × ${r(y.dry.sachetG, 1)} g sachet${k.dry.n > 1 ? 's' : ''} (${r(k.dry.gPerHL, 0)} g/hL).`;
-  if (k.makerPacks != null && !k.st) return `${y.name}: ${r(+y.packs || 0, 0)} pack${+y.packs === 1 ? '' : 's'}, no starter (${y.lab || 'the maker'} asks for ${k.makerPacks}).`;
+  if (y.form === 'dry') return `${name}: ${k.dry.n} × ${r(y.dry.sachetG, 1)} g sachet${k.dry.n > 1 ? 's' : ''} (${r(k.dry.gPerHL, 0)} g/hL).`;
+  if (k.makerPacks != null && !k.st) return `${name}: ${r(+y.packs || 0, 0)} pack${+y.packs === 1 ? '' : 's'}, no starter (${lab || 'the maker'} asks for ${k.makerPacks}).`;
   const st = k.st ? `, starter ${k.st.steps.map(s => r(s.L, 1) + ' L').join(' + ')}` : '';
-  return `${y.name}: ${k.pitched ? r(k.pitched, 0) : '–'} B cells pitched${st}${k.need ? ` (${r(k.need, 0)} B needed)` : ''}.`;
+  return `${name}: ${k.pitched ? r(k.pitched, 0) : '–'} B cells pitched${st}${k.need ? ` (${r(k.need, 0)} B needed)` : ''}.`;
 }
 const dtIn = (k, type, aria) => { const v = val(k, 'text') ?? ''; return `<input type="${type}" id="f-${k.replace(/\./g, '-')}" data-k="${k}" data-kind="text" value="${esc(v)}" ${aria ? `aria-label="${esc(aria)}"` : ''}>`; };
 const waterName = b => ({ di: '18 MΩ·cm DI', custom: 'tap or custom' }[b.water?.source] || 'RO');
@@ -1106,9 +1119,9 @@ V.yeast = {
     <div class="wstatus" id="ystatus" role="status"></div>
     <div class="g2">
       <section class="card"><h2>Pack in hand</h2>
-        <p>${y.name ? `<b>${esc(y.name)}</b>${y.lab ? ` <span class="soft">(${esc(y.lab)})</span>` : ''} · ${esc((YFORMS.find(q => q[0] === f) || ['', f])[1])} · ${y.kind === 'lager' ? 'Lager' : 'Ale'}` : '<span class="soft">No strain yet.</span>'} <a href="#recipe">${y.name ? 'Change on Recipe' : 'Set on Recipe'}</a></p>
+        <p>${yName(y) ? `<b>${esc(yName(y))}</b>${(y.lab || '').trim() ? ` <span class="soft">(${esc(y.lab)})</span>` : ''} · ${esc((YFORMS.find(q => q[0] === f) || ['', 'form not chosen'])[1])} · ${y.kind === 'lager' ? 'Lager' : 'Ale'}` : '<span class="soft">No strain yet.</span>'} <a href="#recipe">${yName(y) ? 'Change on Recipe' : 'Set on Recipe'}</a></p>
         <div class="fields" style="margin-top:10px"><label>Lot${inp('b.yeast.lot', 'text')}</label>
-        ${f === 'slurry' ? '' : f === 'dry' || Y.packById(y.packType).date === 'bestBy' ? `<label>Best by date${dtIn('b.yeast.bestBy', 'date')}</label>` : `<label>Manufacture date${dtIn('b.yeast.mfgDate', 'date')}</label>`}</div>
+        ${!f || f === 'slurry' ? '' : f === 'dry' || Y.packById(y.packType).date === 'bestBy' ? `<label>Best by date${dtIn('b.yeast.bestBy', 'date')}</label>` : `<label>Manufacture date${dtIn('b.yeast.mfgDate', 'date')}</label>`}</div>
         ${f === 'slurry' ? '<p class="soft" style="margin-top:8px">Slurry age comes from the harvest date in the slurry card below.</p>' : ''}
         <p class="soft" id="strainInfo" style="margin-top:10px"></p></section>
       <section class="card"><h2>Pitch rate</h2><div class="fields">
@@ -1118,8 +1131,8 @@ V.yeast = {
     <section class="card" style="margin-top:18px"><h2>Fermentation schedule</h2>
       <p class="soft">Sets the beer temperature from pitch to cold crash. Empty fields use the gray default; the fermentation temperature is the one to check against the recipe.</p>
       <div class="fields" style="margin-top:10px">
-        ${fld('Fermentation temperature', 'b.yeast.fermC', 'temp', { d: 1 })}${fld('Pitch temperature', 'b.ferm.sched.pitchC', 'temp', { d: 1 })}${fld('Time from pitch to fermentation temperature', 'b.ferm.sched.rampH', 'num', { d: 0, u: 'h' })}
-        ${fld('Rest starts at gravity', 'b.ferm.sched.restSG', 'num', { d: 3, step: '0.001', ph: 'none' })}${fld('Rest starts at refractometer reading', 'b.ferm.sched.restBrix', 'num', { d: 1, u: '°Bx', ph: 'none' })}${fld('Rest rise', 'b.ferm.sched.riseC', 'dtemp', { d: 1 })}${fld('Rest ramp time', 'b.ferm.sched.restH', 'num', { d: 0, u: 'h' })}
+        ${fld('Fermentation temperature', 'b.yeast.fermC', 'temp', { d: 1 })}${fld('Pitch temperature', 'b.ferm.sched.pitchC', 'temp', { d: 1 })}${fld('Ferment ramp time', 'b.ferm.sched.rampH', 'num', { d: 0, u: 'h' })}
+        ${fld('Rest starts at gravity', 'b.ferm.sched.restSG', 'num', { d: 3, step: '0.001' })}${fld('Rest starts at Brix', 'b.ferm.sched.restBrix', 'num', { d: 1, u: '°Bx', ph: 'none' })}${fld('Rest rise, total', 'b.ferm.sched.riseC', 'dtemp', { d: 1 })}${fld('Rest ramp time', 'b.ferm.sched.restH', 'num', { d: 0, u: 'h' })}
         ${fld('Cold crash temperature', 'b.ferm.sched.crashC', 'temp', { d: 1 })}
       </div><div id="schedOut" style="margin-top:14px"></div></section>
     ${f === 'dry' ? `<div class="g2" style="margin-top:18px">
@@ -1136,7 +1149,7 @@ V.yeast = {
         ${fld('Slurry volume', 'b.yeast.slurry.mL', 'num', { d: 0, u: 'mL' })}<label>Harvest date${dtIn('b.yeast.slurry.harvested', 'date')}</label>
         ${fld('Yeast concentration', 'b.yeast.slurry.concBpmL', 'num', { d: 2, u: 'B/mL' })}${fld('Viability, if measured', 'b.yeast.slurry.viabPct', 'num', { d: 0, u: '%', ph: '90' })}
       </div><div id="slOut" style="margin-top:12px"></div><p class="soft">Use within 14 days of harvest, best within 3, and only at 90 % viability or more. Without a measurement the count uses 90 %. Harvested slurry holds about 0.8 to 2 B/mL; 1 B/mL is the default. A cell count with a hemocytometer replaces both.</p></section>` : ''}
-    ${f !== 'dry' ? `<section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Starter</h2>
+    ${f && f !== 'dry' ? `<section class="card" style="margin-top:18px"><div class="row" style="justify-content:space-between"><h2>Starter</h2>
         <div class="row"><label class="row" style="flex-direction:row;gap:8px;color:var(--ink)"><input type="checkbox" data-k="b.yeast.starter.use" ${y.starter.use ? 'checked' : ''} style="width:20px;min-height:20px" data-rerender="1">Use a starter</label>
         <button data-act="suggestStarter">Suggest steps</button><button data-act="addStep">Add step</button></div></div>
       ${y.starter.steps.length ? `<div class="chead cst" aria-hidden="true"><span>#</span><span>Volume</span><span>Gravity</span><span></span></div><div class="scroll"><table class="compact st"><thead><tr><th>Step</th><th>Volume</th><th>Gravity</th><th>Aeration</th><th class="n">DME</th><th class="n">Inoculation</th><th class="n">Cells after</th><th></th></tr></thead><tbody>
@@ -1171,26 +1184,26 @@ V.yeast = {
         ${row('<i>r</i><sub>p</sub>', '', r(k.rate.r, 2) + ' × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>')}
         ${row('<i>V</i><sub>f,L</sub>', '', r(k.volL, 1) + ' L')}
         ${row('<i>N</i>', 'cells', r(k.need, 0) + ' × 10<sup>9</sup> cells')}
-        ${y.form === 'dry' ? row('<i>n</i><sub>sachet</sub>', 'dry', String(k.dry.n)) : row('<i>ϕ</i>', '', r(k.viab, 2)) + row('<i>N</i><sub>0</sub>', 'viab', r(k.src, 0) + ' × 10<sup>9</sup> cells')}
+        ${!y.form ? '' : y.form === 'dry' ? row('<i>n</i><sub>sachet</sub>', 'dry', String(k.dry.n)) : row('<i>ϕ</i>', '', r(k.viab, 2)) + row('<i>N</i><sub>0</sub>', 'viab', r(k.src, 0) + ' × 10<sup>9</sup> cells')}
         ${(k.st?.steps || []).map((st, i) => row(`Step ${i + 1}: <i>m</i><sub>DME</sub>, <i>c</i><sub>in</sub>, Δ<i>N</i>`, 'grow', `${r(st.dme, 0)} g, ${r(st.inoc, 0)} × 10<sup>9</sup> L<sup>−1</sup>, ${r(st.grow, 0)} × 10<sup>9</sup>`)).join('')}
-        ${row('Cells pitched', '', r(k.pitched, 0) + ' × 10<sup>9</sup> cells')}
+        ${row('Cells pitched', '', k.pitched == null ? '–' : r(k.pitched, 0) + ' × 10<sup>9</sup> cells')}
         ${row('Effective pitch rate', 'cells', k.eff ? r(k.eff, 2) + ' × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>' : '–')}
         </tbody></table></div>`;
     }
-    const ok = k.enough, d = k.sched.def, ph = (key, v) => { const i = $('#f-b-' + key); if (i) i.placeholder = v === '' ? 'none' : v; };
+    const ok = k.enough, d = k.sched.def, ph = (key, v) => { const i = $('#f-b-' + key); if (i) i.placeholder = v; };
     ph('yeast-fermC', r(toD('temp', Y.temps(k.strain, y.kind, '').ferm), 0)); ph('ferm-sched-pitchC', r(toD('temp', d.pitchC), 0)); ph('ferm-sched-rampH', r(d.rampH, 0)); ph('ferm-sched-restSG', r(d.restSG, 3));
     ph('ferm-sched-riseC', r(toD('dtemp', d.riseC), 0)); ph('ferm-sched-restH', r(d.restH, 0)); ph('ferm-sched-crashC', r(toD('temp', d.crashC), 0));
-    $('#schedOut').innerHTML = schedTable(k.sched) + sendRow(b, k.sched);
+    $('#schedOut').innerHTML = (k.strain ? '' : `<p class="soft">No strain from the list: the gray temperatures are general ${y.kind} values, and the rest gravity has no default.</p>`) + schedTable(k.sched) + sendRow(b, k.sched);
     el.innerHTML = kp('OG from recipe', k.og ? r(k.og, 3) : '–') + kp('Extract', k.P ? r(k.P, 1) + ' °P' : '–') + kp('Rate, 10⁶/(mL·°P)', r(k.rate.r, 2))
-      + kp('Cells needed', k.need ? r(k.need, 0) + ' B' : '–') + kp('Cells pitched', r(k.pitched, 0) + ' B', ok == null ? '' : ok ? 'good' : 'bad') + kp('Effective rate', k.eff ? r(k.eff, 2) : '–');
+      + kp('Cells needed', k.need ? r(k.need, 0) + ' B' : '–') + kp('Cells pitched', k.pitched == null ? '–' : r(k.pitched, 0) + ' B', ok == null ? '' : ok ? 'good' : 'bad') + kp('Effective rate', k.eff ? r(k.eff, 2) : '–');
     const ys = $('#ystatus');
     if (ys) {
-      const miss = !y.name ? null : [y.form === 'liquid' && k.days == null ? `${k.pack.date === 'bestBy' ? 'best by' : 'manufacture'} date (Pack in hand)` : null,
+      const miss = !yName(y) ? null : [!y.form ? 'form on Recipe (dry, liquid or slurry)' : null, y.form === 'liquid' && k.days == null ? `${k.pack.date === 'bestBy' ? 'best by' : 'manufacture'} date (Pack in hand)` : null,
         k.stale && !k.useStarter ? `a starter or a fresh pack (this one is ${k.stale})` : null,
         k.sl?.tooOld ? `fresh yeast (slurry is ${r(Math.floor(k.sl.days), 0)} days old, limit ${Y.SLURRY_MAX_DAYS})` : null, k.sl?.tooWeak ? 'fresh yeast (slurry below 90 % viability)' : null, y.form === 'slurry' && !y.slurry.harvested ? 'harvest date (slurry card)' : null,
         k.enough === false && !k.stale && !k.sl?.tooOld && !k.sl?.tooWeak ? (y.form === 'slurry' ? 'more slurry or a starter (cells short)' : 'starter or more packs (cells short)') : null].filter(Boolean);
       ys.classList.toggle('ok', !!miss && !miss.length);
-      ys.innerHTML = !y.name ? `<b>First: set the strain on Recipe.</b> <a href="#recipe" style="margin-left:6px">Go to Recipe</a>`
+      ys.innerHTML = !yName(y) ? `<b>First: set the strain on Recipe.</b> <a href="#recipe" style="margin-left:6px">Go to Recipe</a>`
         : miss.length ? `<b>Next: ${esc(miss[0])}.</b>${miss.length > 1 ? ` <span class="soft">Then: ${esc(miss.slice(1).join(', '))}.</span>` : ''}` : '<b>✓ Yeast plan complete.</b>';
     }
     const si = $('#strainInfo');
@@ -1253,7 +1266,7 @@ function starterPrep(b, k) {
   const y = b.yeast, steps = k.st?.steps || [];
   if (!y.starter.use || !steps.length) return '<li class="soft">No starter planned.</li>';
   const air = { stir: 'on the stir plate', shake: 'with shaking whenever passing (every few hours)', none: 'without agitation' };
-  const src = y.form === 'liquid' ? `${r(+y.packs || 1, 0)} pack${(+y.packs || 1) > 1 ? 's' : ''} of ${esc(y.name || 'yeast')} (out of the refrigerator 2 to 3 h ahead to reach room temperature; swell the pack if it is a smack pack)` : `${r(+y.slurry.mL || 0, 0)} mL slurry (warmed to room temperature)`;
+  const src = y.form === 'liquid' ? `${r(+y.packs || 1, 0)} pack${(+y.packs || 1) > 1 ? 's' : ''} of ${esc(yName(y) || 'yeast')} (out of the refrigerator 2 to 3 h ahead to reach room temperature; swell the pack if it is a smack pack)` : `${r(+y.slurry.mL || 0, 0)} mL slurry (warmed to room temperature)`;
   const water = () => esc(waterName(b));
   const li = [];
   steps.forEach((st, i) => {
@@ -1572,8 +1585,8 @@ function shopItems(b) {
   if (hl.length) groups.push({ title: 'Hops', items: hl });
   const y = b.yeast || {}, yl = [];
   const yc = yeastCalc(b);
-  if (y.name && y.form === 'dry') yl.push({ key: 'yeast', name: y.name, amount: `${yc.dry.n} × ${r(+y.dry.sachetG, 1)} g sachet${yc.dry.n > 1 ? 's' : ''}`, note: `${r(yc.dry.gPerHL, 0)} g/hL` });
-  else if (y.name && y.form === 'liquid') yl.push({ key: 'yeast', name: y.name, amount: `${r(+y.packs || 1, 0)} pack${(+y.packs || 1) > 1 ? 's' : ''}`, note: 'Keep cold; check the date on the pack' });
+  if (yName(y) && y.form === 'dry') yl.push({ key: 'yeast', name: y.name, amount: `${yc.dry.n} × ${r(+y.dry.sachetG, 1)} g sachet${yc.dry.n > 1 ? 's' : ''}`, note: `${r(yc.dry.gPerHL, 0)} g/hL` });
+  else if (yName(y) && y.form === 'liquid') yl.push({ key: 'yeast', name: y.name, amount: `${r(+y.packs || 1, 0)} pack${(+y.packs || 1) > 1 ? 's' : ''}`, note: 'Keep cold; check the date on the pack' });
   if (yc.st && yc.st.steps.length) yl.push({ key: 'dme', name: 'Dry malt extract (starter)', amount: `${r(yc.st.steps.reduce((a, s) => a + s.dme, 0), 0)} g`, note: yc.st.steps.map(s => `${r(s.L, 1)} L at ${r(s.sg, 3)}`).join(', ') });
   if (yl.length) groups.push({ title: 'Yeast', items: yl });
   const wl = [];
@@ -1953,7 +1966,7 @@ const ASSUMPTIONS = [
   `Slurry: 1 × 10<sup>9</sup> cells mL<sup>−1</sup> (app setting within 0.8–2, p. 124), used within 14 days (p. 161) and at 90 % viability or more (p. 165).${cite('whiteZ')} Without a measurement the limit of 90 % is used for the count.`,
   `Starter growth without agitation (eq ${eqNo('grow')}) interpolates Figure 5.5 (p. 140), measured from 100 × 10<sup>9</sup> cells at 1.036 and 70 °F; regular shaking about doubles the new cells (p. 136).${cite('whiteZ')} Scaling with inoculation per liter and with gravity, the constant value below 12.5 and the straight decline above 200 × 10<sup>9</sup> cells L<sup>−1</sup> are app settings. Stir plate growth (eq ${eqNo('gx')}) follows Troester;${cite('troesterGrow')} it is applied per gram of dry malt extract, where Troester uses grams of extract, so it reads about 5 % high. Dry malt extract: 100 g L<sup>−1</sup> for 1.037 (eq ${eqNo('dme')}).${cite('wlStarter')} Step times of 24 h (stir plate), 36 h (shaken) and 48 h (no agitation) are app settings within 24–48 h (p. 145).${cite('whiteZ')}`,
   `Pitch temperature: 2 °F below the fermentation temperature, within the 1–3 °F of p. 97,${cite('whiteZ')} but not below the maker’s range; Fermentis yeast is pitched at the fermentation temperature, as stated for S-04${cite('ferm04')} and applied to the other Fermentis strains. With no temperature entered, fermentation is 2 °F above the low end of the maker’s range (app setting; Fermentis: the low end), or 20 °C for ale and 10 °C for lager without a strain (p. 94).${cite('whiteZ')}`,
-  `Fermentation schedule: pitch to fermentation temperature over 24 h (18–36 h), then a diacetyl rest 5 °F warmer (4–10 °F) reached over 48 h (1–2 days), starting in the last third of fermentation (last third to quarter); the ranges are from p. 97,${cite('whiteZ')} the values within them are app settings. The rest gravity leaves one third of the expected drop, from the measured original gravity where there is one and the middle of the maker’s attenuation range. Cold crash at 35 °F is an app setting. The refractometer reading is an entry only: it has no default, because no conversion for fermenting beer has been checked against its source.`,
+  `Fermentation schedule: pitch to fermentation temperature over 24 h (18–36 h), then a diacetyl rest 5 °F warmer (4–10 °F) reached over 48 h (1–2 days), starting in the last third of fermentation (last third to quarter); the ranges are from p. 97,${cite('whiteZ')} the values within them are app settings. The rest gravity leaves one third of the expected drop, from the measured original gravity where there is one and the middle of the maker’s attenuation range; it stays empty without a listed attenuation or below an original gravity of 1.020, taken as an unfinished grain bill (app setting). Cold crash at 35 °F is an app setting. The refractometer reading is an entry only: it has no default, because no conversion for fermenting beer has been checked against its source.`,
   `Ion ranges per style family are Brew lab defaults: working values, not a published table.`,
   `Malt substitutes match by malt type and sheet color, the middle of the printed range. The band of ±20 %, at least ±1 °L, is an app setting. Color and extract are the maltsters’ own figures, linked per product in the Malt library; flavor is not compared, and extract is for information because makers differ in grind and basis.`,
   `Color and extract potential of the default malts, the default Equipment values and the split of the planned acid dose between strike water and trim are working values without a cited source.`,

@@ -178,5 +178,22 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   const backup = fs.readFileSync(await dl.path(), 'utf8'), use = [await used(A), await used(D)];
   console.log('fridge link:', JSON.stringify({ moved, linkD, use, inBackup: backup.includes(FID) }));
   if (moved[0] !== 'http://100.70.0.1' || moved[1] || linkD.home !== 'http://192.168.1.50' || linkD.away !== 'http://100.99.1.2' || linkD.id !== FID || use.join() !== 'Tailscale,Home' || backup.includes(FID) || !backup.includes('"equipment"') && !backup.includes('"batch:')) { console.error('FRIDGE LINK FAILED'); process.exitCode = 1; }
+  {
+  // Damaged files in Drive: the good copy on the device stays, the file is named, sync goes on, and nothing is trashed.
+  const bf = () => Object.values(files).filter(f => !f.trashed && f.appProperties?.key?.startsWith('batch:') && f.appProperties.brewlab === 'doc');
+  await syncNow(A); await A.waitForTimeout(800);
+  const [f1, f2] = bf(), k1 = f1.appProperties.key, k2 = f2.appProperties.key, was = f1.content, names0 = (await names(A)).length, was2 = f2.content;
+  f1.content = was.slice(0, 40); f1.version = ver++; f2.content = JSON.stringify({ ...JSON.parse(f2.content), grains: 'x' }); f2.version = ver++;
+  await syncNow(A); await A.waitForTimeout(800);
+  const E = await device('new'); await E.click('#safetyCard button.pri'); await E.waitForTimeout(1200);
+  const dmg = { state: await A.evaluate(() => Drive.status.state), kept: (await names(A)).length === names0 && await A.evaluate(k => Array.isArray(Store.get(k).grains), k2), toastA: await A.textContent('#toast'),
+    untouched: f1.content === was.slice(0, 40), stateE: await E.evaluate(() => Drive.status.state), cardE: await E.locator('#damaged').innerText(), e1: await E.evaluate(k => Store.get(k), k1), trashed: Object.values(files).filter(f => f.trashed && [k1, k2].includes(f.appProperties?.key) && f.version > f1.version).length };
+  // The reverse: a record damaged on the device is replaced by the good copy in Drive.
+  f1.content = was; f1.version = ver++; f2.content = was2; f2.version = ver++; await syncNow(A); await A.waitForTimeout(800);
+  await A.evaluate(k => { Store.put(k, { ...Store.get(k), grains: 'x' }); }, k2); await syncNow(A); await A.waitForTimeout(800);
+  dmg.healed = await A.evaluate(k => Array.isArray(Store.get(k).grains), k2) && Array.isArray(JSON.parse(f2.content).grains);
+  console.log('damaged files:', JSON.stringify(dmg));
+  if (dmg.state !== 'ok' || !dmg.kept || !/Damaged file skipped/.test(dmg.toastA) || dmg.stateE !== 'ok' || !/grains/.test(dmg.cardE) || dmg.e1 !== null || dmg.trashed || !dmg.untouched || !dmg.healed) { console.error('DAMAGED FILES FAILED'); process.exitCode = 1; }
+  }
   await br.close(); server?.close();
 })();

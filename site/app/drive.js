@@ -12,6 +12,7 @@
   const API = 'https://www.googleapis.com/drive/v3';
   const UP = 'https://www.googleapis.com/upload/drive/v3';
   const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  const REVOKE = 'https://oauth2.googleapis.com/revoke';
   const FOLDER = 'application/vnd.google-apps.folder';
   const S = g.Store;
 
@@ -51,11 +52,22 @@
       tc.requestAccessToken({ prompt: '' });
     });
   }
-  function signOut() {
-    const t = S.getLocal('token', null);
-    if (t && g.google?.accounts?.oauth2) try { g.google.accounts.oauth2.revoke(t.access, () => { }); } catch (e) { }
+  // Revoking needs a valid token. An expired one is renewed first (Google's window closes by itself for an
+  // account that already granted access). Google's endpoint is called directly: the callback of its script
+  // reports success when the request did not get through. Returns true once Google has confirmed.
+  async function revoke() {
+    try {
+      const tok = tokenValid() || await signIn();
+      const r = await fetch(REVOKE, { method: 'POST', body: new URLSearchParams({ token: tok }) });
+      return r.ok;
+    } catch (e) { return false; }
+  }
+  async function signOut() {
+    const ok = await revoke();
     S.setLocal('token', null); S.setLocal('linked', false); S.setLocal('rootId', null); S.setLocal('account', null);
     S.unlinkAll();
+    setStatus('off', 'Not connected to Drive');
+    return ok;
   }
 
   // ---------- REST ----------
@@ -119,6 +131,7 @@
   }
 
   // ---------- Sync ----------
+  const told = new Set(); // damaged Drive files already named, as id:version
   let running = null, again = false;
   const status = { state: 'off', msg: '', last: S.getLocal('lastSync', null) };
   const setStatus = (state, msg) => { Object.assign(status, { state, msg }); S.emit({ type: 'status', status }); };
@@ -154,7 +167,7 @@
         const inFolders = await list(`('${root}' in parents or '${bdir}' in parents) and mimeType='application/json' and trashed=false`);
         const seen = new Set(), files = [];
         for (const f of [...tagged, ...inFolders]) if (!seen.has(f.id) && !skip.has(f.id)) { seen.add(f.id); files.push(f); }
-        const remote = {};
+        const remote = {}, unread = new Set();
         for (const f of files) {
           let k = f.appProperties?.key;
           if (!k && (f.parents || []).includes(root)) k = { 'equipment.json': 'equipment', 'malts.json': 'malts', 'settings.json': 'settings', 'fridge.json': 'fridge' }[f.name];
@@ -166,19 +179,28 @@
         const csvBy = {};
         for (const f of csvs) if (!skip.has(f.id)) (csvBy[f.appProperties?.key] ??= []).push(f);
         const changed = [], notes = [];
+        // A damaged file is named once per version and never replaces a good copy on this device.
+        const damaged = (key, f) => { const v = f.id + ':' + f.version; if (!told.has(v)) { told.add(v); notes.push(`Damaged file skipped in Google Drive: ${f.name}`); } unread.add(key); };
 
         // 3. Pull
         for (const [key, f] of Object.entries(remote)) {
-          const m = S.meta(key);
-          if (m && m.fileId === f.id && m.version === f.version) continue; // unchanged remotely
-          if (m && m.dirty) {
+          const m = S.meta(key), sick = S.get(key) != null && !!hooks.fault?.(key, S.get(key)); // a good copy in Drive replaces a damaged local one
+          if (!sick && m && m.fileId === f.id && m.version === f.version) continue; // unchanged remotely
+          let data = null;
+          const load = async () => { // null: the file cannot be used
+            try { data = f.data || await download(f.id); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
+            if (data != null && !(S.get(key) != null && hooks.fault?.(key, data))) return true; // without a local copy the app stores and names it
+            damaged(key, f); return false;
+          };
+          if (m && m.dirty && !sick) {
             // Both sides changed: the later edit wins; a losing batch is kept as a copy.
             const remoteNewer = (f.appProperties?.updated || '') > (m.updated || '');
             if (!remoteNewer) { S.markSynced(key, { fileId: f.id, version: f.version }, '__keep_dirty__'); continue; }
+            if (!await load()) continue;
             if (key.startsWith('batch:') && hooks.keepConflictCopy) { hooks.keepConflictCopy(key, S.get(key)); notes.push('Sync conflict: local edits kept as a copy of the batch'); }
             else notes.push(`Took the newer ${key} from Drive`);
           }
-          const data = f.data || await download(f.id);
+          if (data == null && !await load()) continue;
           S.putRemote(key, data, { fileId: f.id, version: f.version, rootId: root });
           const mm = S.meta(key); mm.updated = f.appProperties?.updated || mm.updated;
           changed.push(key);
@@ -194,7 +216,7 @@
             }
           }
           if (!m.dirty && m.fileId) continue;
-          const data = S.get(key); if (data == null) continue;
+          const data = S.get(key); if (data == null || hooks.fault?.(key, data)) continue; // a damaged record stays off Drive
           const updated = m.updated;
           const parent = key.startsWith('batch:') ? bdir : root;
           const base = fileName(key, data);
@@ -209,7 +231,7 @@
         }
         // 5. Notebook CSVs whose batch is gone, or duplicates
         const live = new Set(S.keys());
-        for (const [key, fs] of Object.entries(csvBy)) for (const [i, f] of fs.entries()) if (!live.has(key) || i > 0) await trash(f.id);
+        for (const [key, fs] of Object.entries(csvBy)) for (const [i, f] of fs.entries()) if (!unread.has(key) && (!live.has(key) || i > 0)) await trash(f.id);
         status.last = new Date().toISOString(); S.setLocal('lastSync', status.last);
         status.pulled = changed.filter(k => k.startsWith('batch:') && S.get(k)).length;
         status.remoteBatches = Object.keys(remote).filter(k => k.startsWith('batch:')).length;

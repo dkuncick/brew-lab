@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<!-- Limits scripts to this site and Google sign-in, and connections to this site, Google sign-in and Google Drive.
+     The sha256 values are the two inline scripts of this page; tests/security.test.js prints new ones after an edit. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-NlIPViALwvNXrUbl8O/kOrXWVcQzqr8tRsN7x5eIDMk=' 'sha256-Z3uCFvc1EbtBZYc/XLcSu9gIWLY+BUQTDA0PTU/fSuY=' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com https://oauth2.googleapis.com/revoke; frame-src https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Brew lab</title>
 <meta name="description" content="Brew lab: plan batches, build brewing water, predict mash pH and keep a lab notebook. Data is stored in the user's own Google Drive.">
@@ -279,6 +282,7 @@ ol.refs,ol.assume{padding-left:1.6em;margin:0}ol.refs li,ol.assume li{margin:6px
 <script src="yeast.js"></script>
 <script src="styles.js"></script>
 <script src="safety.js"></script>
+<script src="records.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

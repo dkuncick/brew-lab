@@ -20,8 +20,9 @@
     return kind === 'lager' ? (P > 15 ? 'lagerHG' : 'lager') : (P >= 18 ? 'aleStrong' : 'ale');
   }
 
-  // Common strains. att = apparent attenuation range [%] from the producer; dose [g/hL] for dry yeast.
-  const STRAINS = [
+  // Strains entered by hand: Fermentis, and the liquid strains that existing batches refer to. The other White Labs and
+  // Wyeast strains come from strains.js; for an id in both, the values here stay. att = apparent attenuation range [%] from the producer; dose [g/hL] for dry yeast.
+  const KEPT = [
     { id: 's04', name: 'SafAle S-04 (English ale)', lab: 'Fermentis', form: 'dry', kind: 'ale', att: [74, 82], dose: [50, 80], tempC: [18, 26] },
     { id: 'us05', name: 'SafAle US-05 (American ale)', lab: 'Fermentis', form: 'dry', kind: 'ale', att: [78, 82], dose: [50, 80], tempC: [18, 26] },
     { id: 'w3470', name: 'SafLager W-34/70', lab: 'Fermentis', form: 'dry', kind: 'lager', att: [80, 84], dose: [80, 120], tempC: [12, 18] },
@@ -31,6 +32,11 @@
     { id: 'wlp833', name: 'White Labs WLP833 German Bock Lager', lab: 'White Labs', form: 'liquid', kind: 'lager', att: [70, 76], tempC: [8.9, 12.8] },
     { id: 'wy1007', name: 'Wyeast 1007 German Ale', lab: 'Wyeast', form: 'liquid', kind: 'ale', att: [73, 77], tempC: [13, 20] },
     { id: 'wy1728', name: 'Wyeast 1728 Scottish Ale', lab: 'Wyeast', form: 'liquid', kind: 'ale', att: [69, 73], tempC: [13, 24] },
+  ];
+  const listed = g.StrainData || [];
+  const STRAINS = [
+    ...KEPT.filter(x => x.form === 'dry'),
+    ...listed.map(x => ({ ...x, ...KEPT.find(k => k.id === x.id) })),
   ];
 
   // Specific gravity → °P (cubic as given by Dünweber, described there as based on ASBC data; original not traced)
@@ -71,12 +77,12 @@
   // Pitch and fermentation temperature [°C]. Pitch 1–3 °F below the fermentation temperature (Y p. 97; 2 °F taken),
   // not below the maker's range. Fermentis: pitch at or above the fermentation temperature.
   // No entry: fermentation 2 °F above the low end of the maker's range (app setting; Fermentis: at the low end);
-  // without a strain 20 °C ale, 10 °C lager (Y p. 94).
+  // never above the maker's range; without a strain or a maker's range 20 °C ale, 10 °C lager (Y p. 94).
   const F2 = 2 / 1.8;
   function temps(strain, kind, fermC) {
-    const atFerm = strain?.lab === 'Fermentis', low = strain ? strain.tempC[0] : null;
+    const atFerm = strain?.lab === 'Fermentis', [low, high] = strain?.tempC || [null, null];
     const set = fermC !== '' && fermC != null && isFinite(fermC);
-    const ferm = set ? +fermC : low == null ? (kind === 'lager' ? 10 : 20) : low + (atFerm ? 0 : F2);
+    const ferm = set ? +fermC : low == null ? (kind === 'lager' ? 10 : 20) : Math.min(high, low + (atFerm ? 0 : F2));
     const pitch = atFerm ? ferm : low == null ? ferm - F2 : Math.min(ferm, Math.max(low, ferm - F2));
     return { ferm, pitch, set };
   }

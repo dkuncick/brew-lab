@@ -108,7 +108,13 @@ main{padding:clamp(20px,3vw,40px) max(3vw,16px) 80px;max-width:1240px;width:100%
 section.card{background:var(--panel);border-radius:14px;padding:18px}
 .fields{display:grid;gap:12px 14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr))}
 label{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-small);color:var(--soft);font-weight:500}
-label.wide{grid-column:1/-1}
+label.wide,.pick{grid-column:1/-1}
+.pick{position:relative;display:flex;flex-direction:column;gap:4px;scroll-margin-top:150px}
+.pick ul{position:absolute;top:100%;left:0;right:0;z-index:4;margin:4px 0 0;padding:0;list-style:none;max-height:320px;overflow-y:auto;overscroll-behavior:contain;background:var(--field);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px var(--shadow)}
+.pick li{padding:8px 12px;min-height:44px;border-bottom:1px solid var(--line);cursor:pointer}
+.pick li:last-child{border-bottom:0}.pick li b{display:block;font-weight:600}.pick li span{display:block;font-size:var(--fs-small);color:var(--soft)}
+.pick li.on{background:var(--hopbg)}.pick li.none{color:var(--soft);cursor:default}
+@media (hover:hover){.pick li[data-strain]:hover{background:var(--hopbg)}}
 input,select,textarea{font:var(--fs-body) Barlow,sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:44px;width:100%}
 textarea{min-height:90px;resize:vertical}
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--hop);outline-offset:1px}
@@ -261,6 +267,7 @@ ol.refs,ol.assume{padding-left:1.6em;margin:0}ol.refs li,ol.assume li{margin:6px
 <script src="store.js"></script>
 <script src="drive.js"></script>
 <script src="chem.js"></script>
+<script src="strains.js"></script>
 <script src="yeast.js"></script>
 <script src="styles.js"></script>
 <script src="safety.js"></script>

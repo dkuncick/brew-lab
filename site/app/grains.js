@@ -120,11 +120,53 @@
   const BAND = 0.2, BAND_MIN = 1;
   const band = L => Math.max(BAND_MIN, BAND * L);
   function subsFor(m) {
-    const t = typeOf(m), L = +m.L;
+    const t = m.type || typeOf(m), L = +m.L;
     if (!t || !(L > 0)) return [];
     return LIST.filter(p => p.type === t).map(p => ({ ...p, dL: mid(p) - L })).filter(p => Math.abs(p.dL) <= band(L) + 1e-9).sort((a, b) => Math.abs(a.dL) - Math.abs(b.dL) || a.maker.localeCompare(b.maker));
   }
   // Closest product of each maltster, for the shopping list.
   const nearest = m => { const seen = new Set(); return subsFor(m).filter(p => !seen.has(p.maker) && seen.add(p.maker)); };
-  g.Grains = { LIST, TYPES, MAKERS: Object.keys(MAKERS), BAND, BAND_MIN, mid, typeOf, subsFor, nearest };
+  // Closest product of each other maltster for one product of the list.
+  const substitutesOf = p => nearest({ name: p.name, L: mid(p), type: p.type }).filter(x => x.maker !== p.maker);
+
+  // ---- Product search, forgiving about spelling ----
+  // Words in lower case without accents; letters and digits split; II = 2, "Type" and punctuation ignored.
+  const ROMAN = { i: '1', ii: '2', iii: '3' };
+  const words = t => (String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/colour/g, 'color').match(/[a-z]+|\d+/g) || [])
+    .filter(w => !/^type?$/.test(w)).map(w => ROMAN[w] || w);
+  const ALIAS = { Fawcett: 'Thomas Fawcett', Castle: 'Castle Malting', Bestmalz: 'Bestmalz Best' };
+  const INDEX = LIST.map(p => { const n = words(p.name); return { p, w: [...words(ALIAS[p.maker] || p.maker), ...n], joined: n.join('') }; });
+  // Fewest edits (insert, delete, replace, swap neighbors) that turn q into the beginning of w, or with inside = true into any part of it.
+  function prefixEdits(q, w, inside) {
+    let pp = null, prev = Array.from({ length: w.length + 1 }, (_, j) => inside ? 0 : j);
+    for (let i = 1; i <= q.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= w.length; j++) {
+        row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (q[i - 1] === w[j - 1] ? 0 : 1));
+        if (pp && j > 1 && q[i - 1] === w[j - 2] && q[i - 2] === w[j - 1]) row[j] = Math.min(row[j], pp[j - 2] + 1);
+      }
+      pp = prev; prev = row;
+    }
+    return Math.min(...prev);
+  }
+  const allowed = q => q.length < 4 ? 0 : q.length < 6 ? 1 : q.length < 9 ? 2 : 3;
+  // 0 whole word, 1 beginning of a word, 2 inside the name, 10 and up misspelled, 20 and up misspelled inside the name, Infinity no match.
+  function wordScore(q, e) {
+    if (e.w.includes(q)) return 0;
+    if (e.w.some(w => w.startsWith(q))) return 1;
+    if (/\d/.test(q)) return Infinity;
+    if (e.joined.includes(q)) return 2;
+    const d = Math.min(...[...e.w, e.joined].map(w => prefixEdits(q, w)));
+    if (d <= allowed(q)) return 10 + d;
+    const m = q.length < 6 ? 9 : prefixEdits(q, e.joined, true);
+    return m <= (q.length < 8 ? 1 : 2) ? 20 + m : Infinity;
+  }
+  // Products matching every word, best first. Misspelled matches appear only when nothing matches as typed.
+  function search(text) {
+    const q = words(text); if (!q.length) return LIST.slice();
+    const hits = INDEX.map(e => ({ p: e.p, s: e.joined.startsWith(q.join('')) ? 0 : q.reduce((a, k) => a + wordScore(k, e), 0) })).filter(h => h.s < Infinity).sort((a, b) => a.s - b.s);
+    const exact = hits.filter(h => h.s < 10);
+    return (exact.length ? exact : hits).map(h => h.p);
+  }
+  g.Grains = { LIST, TYPES, MAKERS: Object.keys(MAKERS), BAND, BAND_MIN, mid, typeOf, subsFor, nearest, substitutesOf, search };
 })(typeof window !== 'undefined' ? window : globalThis);

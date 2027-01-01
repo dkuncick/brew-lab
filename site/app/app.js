@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.18.0';
+const APP_VERSION = '1.19.0';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.18.0', text: 'Substitutes from eight maltsters, matched by malt type and color: under each malt on Recipe and on the Shopping list. The full list is in the Malt library.' };
+const NEWS = { version: '1.19.0', text: 'Malt library: Find a substitute. The first few letters of a malt are enough, and the closest match from each other maltster is listed.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -571,7 +571,49 @@ document.addEventListener('change', e => {
 
 const unitsBtn = () => `<div class="row" role="group" aria-label="Units"><button data-act="units" data-u="us" class="${us() ? 'sel' : ''}" aria-pressed="${us()}">US units</button><button data-act="units" data-u="si" class="${us() ? '' : 'sel'}" aria-pressed="${!us()}">Metric</button></div>`;
 
-// ----- Yeast strain picker: a search field with a result list -----
+// ----- Search list: a text field with its result list (STYLE.md section 5) -----
+// PICKERS[field id]: rows(q) → { html, start } (start = entry marked first), text() shown when closed, pick(value).
+const PICKERS = {};
+const pickField = (id, label, ph) => `<div class="wide pick"><label for="${id}">${label}</label><input id="${id}" type="text" role="combobox" aria-expanded="false" aria-controls="${id}List" aria-autocomplete="list" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="${ph}" value="${esc(PICKERS[id].text())}"><ul id="${id}List" role="listbox" aria-label="${label}" hidden></ul></div>`;
+const pickRow = (id, val, sel, html) => `<li role="option" id="${id}-${esc(val)}" data-pick="${esc(val)}" aria-selected="${sel}">${html}</li>`;
+const pickList = el => $('#' + el.id + 'List');
+function showPick(el, q) {
+  const ul = pickList(el), { html, start } = PICKERS[el.id].rows(q);
+  ul.innerHTML = html; ul.hidden = false; ul.scrollTop = 0; el.setAttribute('aria-expanded', 'true');
+  markPick(el, start);
+}
+function markPick(el, i) {
+  const ul = pickList(el), li = [...ul.querySelectorAll('[role=option]')]; if (!li.length) return el.removeAttribute('aria-activedescendant');
+  i = Math.min(li.length - 1, Math.max(0, i));
+  li.forEach((x, k) => x.classList.toggle('on', k === i));
+  const x = li[i];
+  if (x.offsetTop < ul.scrollTop) ul.scrollTop = x.offsetTop; else if (x.offsetTop + x.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = x.offsetTop + x.offsetHeight - ul.clientHeight;
+  el.setAttribute('aria-activedescendant', x.id);
+}
+function closePick(el) {
+  const ul = pickList(el); if (!ul || ul.hidden) return;
+  ul.hidden = true; el.setAttribute('aria-expanded', 'false'); el.removeAttribute('aria-activedescendant'); el.value = PICKERS[el.id].text();
+}
+function choosePick(el, val) { closePick(el); el.blur(); PICKERS[el.id].pick(val); }
+const openPick = el => { el.select(); showPick(el, ''); if (innerWidth <= 800) el.closest('.pick').scrollIntoView({ block: 'start' }); };
+const isPick = el => Object.hasOwn(PICKERS, el.id || '');
+document.addEventListener('focusin', e => { if (isPick(e.target)) openPick(e.target); });
+document.addEventListener('focusout', e => { if (isPick(e.target)) closePick(e.target); });
+document.addEventListener('input', e => { if (isPick(e.target)) showPick(e.target, e.target.value); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.pick ul')) e.preventDefault(); }); // keeps the field focused
+document.addEventListener('click', e => {
+  const li = e.target.closest('.pick [data-pick]'); if (li) return choosePick(li.closest('.pick').querySelector('input'), li.dataset.pick);
+  if (isPick(e.target) && pickList(e.target).hidden) openPick(e.target);
+});
+document.addEventListener('keydown', e => {
+  const el = e.target; if (!isPick(el)) return;
+  const ul = pickList(el), li = [...ul.querySelectorAll('[role=option]')], i = li.findIndex(x => x.classList.contains('on'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); ul.hidden ? openPick(el) : markPick(el, i + (e.key === 'ArrowDown' ? 1 : -1)); }
+  else if (e.key === 'Enter' && !ul.hidden) { e.preventDefault(); if (li[i]) choosePick(el, li[i].dataset.pick); }
+  else if (e.key === 'Escape') closePick(el);
+});
+
+// ----- Yeast strain picker -----
 const plain = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const GROUP_NAME = { wild: 'Wild and mixed cultures', wine: 'Wine, cider, mead and spirits', low: 'Low-alcohol yeast' };
 const strainById = id => Y.STRAINS.find(x => x.id === id) || null;
@@ -580,54 +622,27 @@ const strainLine = x => [x.tempC ? rangeT(x.tempC) : 'no temperature given', x.a
 const findStrains = q => { const w = plain(q).split(/\s+/).filter(Boolean); return Y.STRAINS.filter(x => { const t = plain(`${x.name} ${x.lab} ${x.kind} ${GROUP_NAME[x.group] || ''}`); return w.every(k => t.includes(k)); }); };
 const PICK_OTHER = 'Other (enter below)';
 const pickText = b => strainById(b.yeast.strainId)?.name || PICK_OTHER;
-function strainPicker(b) {
-  return `<div class="wide pick"><label for="strainQ">Fill from list</label><input id="strainQ" type="text" role="combobox" aria-expanded="false" aria-controls="strainList" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Name, number or maker" value="${esc(pickText(b))}"><ul id="strainList" role="listbox" aria-label="Strain list" hidden></ul></div>`;
-}
-function showStrains(q) {
-  const ul = $('#strainList'), el = $('#strainQ'), id = cur().yeast.strainId, hits = findStrains(q);
-  ul.innerHTML = [`<li role="option" id="so-" data-strain="" aria-selected="${!id}">${PICK_OTHER}</li>`,
-    ...hits.map(x => `<li role="option" id="so-${x.id}" data-strain="${x.id}" aria-selected="${x.id === id}"><b>${esc(x.name)}</b><span>${strainLine(x)}</span></li>`),
-    hits.length ? '' : '<li class="none" role="presentation">No strain in the list matches.</li>'].join('');
-  ul.hidden = false; ul.scrollTop = 0; el.setAttribute('aria-expanded', 'true');
-  markStrain(q && hits.length ? 1 : Math.max(0, q ? 0 : hits.findIndex(x => x.id === id) + 1));
-}
-function markStrain(i) {
-  const li = [...$('#strainList').querySelectorAll('[role=option]')]; if (!li.length) return;
-  i = Math.min(li.length - 1, Math.max(0, i));
-  li.forEach((x, k) => x.classList.toggle('on', k === i));
-  const ul = $('#strainList'), x = li[i];
-  if (x.offsetTop < ul.scrollTop) ul.scrollTop = x.offsetTop; else if (x.offsetTop + x.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = x.offsetTop + x.offsetHeight - ul.clientHeight;
-  $('#strainQ').setAttribute('aria-activedescendant', x.id);
-}
-function closeStrains() {
-  const ul = $('#strainList'), el = $('#strainQ'); if (!ul || ul.hidden) return;
-  ul.hidden = true; el.setAttribute('aria-expanded', 'false'); el.removeAttribute('aria-activedescendant'); el.value = pickText(cur());
-}
+PICKERS.strainQ = {
+  text: () => pickText(cur()),
+  rows(q) {
+    const id = cur().yeast.strainId, hits = findStrains(q);
+    return {
+      html: pickRow('strainQ', '', !id, PICK_OTHER) + hits.map(x => pickRow('strainQ', x.id, x.id === id, `<b>${esc(x.name)}</b><span>${strainLine(x)}</span>`)).join('')
+        + (hits.length ? '' : '<li class="none" role="presentation">No strain in the list matches.</li>'),
+      start: q && hits.length ? 1 : Math.max(0, q ? 0 : hits.findIndex(x => x.id === id) + 1),
+    };
+  },
+  pick: id => pickStrain(id),
+};
+const strainPicker = () => pickField('strainQ', 'Fill from list', 'Name, number or maker');
 function pickStrain(id) {
   const b = cur(), x = strainById(id);
-  closeStrains(); $('#strainQ')?.blur();
   if (id === b.yeast.strainId) return;
   b.yeast.strainId = id;
   if (x) Object.assign(b.yeast, { name: x.name, lab: x.lab, form: x.form, kind: x.kind, packType: packTypeFor(x) });
   Object.assign(b.yeast.dry, x?.dose ? { doseMin: x.dose[0], doseMax: x.dose[1], rehydC: '25–29' } : { doseMin: '', doseMax: '', rehydC: '' });
   save('batches/' + b.id); render();
 }
-const openStrains = el => { el.select(); showStrains(''); if (innerWidth <= 800) el.closest('.pick').scrollIntoView({ block: 'start' }); };
-document.addEventListener('focusin', e => { if (e.target.id === 'strainQ') openStrains(e.target); });
-document.addEventListener('focusout', e => { if (e.target.id === 'strainQ') closeStrains(); });
-document.addEventListener('input', e => { if (e.target.id === 'strainQ') showStrains(e.target.value); });
-document.addEventListener('mousedown', e => { if (e.target.closest('#strainList')) e.preventDefault(); }); // keeps the field focused
-document.addEventListener('click', e => {
-  const li = e.target.closest('#strainList [data-strain]'); if (li) return pickStrain(li.dataset.strain);
-  if (e.target.id === 'strainQ' && $('#strainList').hidden) openStrains(e.target);
-});
-document.addEventListener('keydown', e => {
-  if (e.target.id !== 'strainQ') return;
-  const ul = $('#strainList'), li = [...ul.querySelectorAll('[role=option]')], i = li.findIndex(x => x.classList.contains('on'));
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); ul.hidden ? openStrains(e.target) : markStrain(i + (e.key === 'ArrowDown' ? 1 : -1)); }
-  else if (e.key === 'Enter' && !ul.hidden) { e.preventDefault(); if (li[i]) pickStrain(li[i].dataset.strain); }
-  else if (e.key === 'Escape') closeStrains();
-});
 
 // ----- All batches -----
 V.batches = {
@@ -692,7 +707,7 @@ V.recipe = {
     </section>
     <div class="g2" style="margin-top:18px">
       <section class="card"><h2>Yeast</h2><div class="fields">
-        ${strainPicker(b)}
+        ${strainPicker()}
         <label class="wide">Strain${inp('b.yeast.name', 'text', { ph: 'e.g. SafAle S-04' })}</label>
         <label>Laboratory${inp('b.yeast.lab', 'text')}</label>
         <label>Form${sel('b.yeast.form', YFORMS, b.yeast.form)}</label>
@@ -1405,14 +1420,35 @@ V.ferment = {
 
 // ----- Malt substitutes (grains.js) -----
 const G = window.Grains;
-const SUBS_RULE = `Substitutes share the malt type and have a mean sheet color within ±${r(G.BAND * 100, 0)} % of the recipe malt, at least ±${G.BAND_MIN} °L (app setting). Δ is the mean sheet color minus that of the recipe malt.`;
+const SUBS_RULE = `Substitutes share the malt type and have a mean sheet color within ±${r(G.BAND * 100, 0)} % of the malt being replaced, at least ±${G.BAND_MIN} °L (app setting). Δ is the mean sheet color minus that of the malt being replaced.`;
 const lov = x => r(x, x < 10 ? 1 : 0);
 const sheetL = p => p.lo == null ? `≤ ${lov(p.hi)}` : p.hi == null ? `≥ ${lov(p.lo)}` : p.lo === p.hi ? lov(p.lo) : `${lov(p.lo)}–${lov(p.hi)}`;
 const diffL = d => { const t = lov(Math.abs(d)); return +t === 0 ? '0' : (d < 0 ? '−' : '+') + t; };
+const extract = p => (p.typical ? '' : '≥ ') + r(p.ext, p.ext % 1 ? 1 : 0);
 const subsTable = ps => `<div class="scroll"><table><thead><tr><th>Product</th>${ps[0]?.dL == null ? '' : '<th class="n" title="Sheet color minus recipe malt color">Δ [°L]</th>'}<th class="n">Color [°L]</th><th class="n">Extract [%]</th></tr></thead><tbody>
-  ${ps.map(p => `<tr><td><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.maker)} ${esc(p.name)}</a></td>${p.dL == null ? '' : `<td class="n nw">${diffL(p.dL)}</td>`}<td class="n nw">${sheetL(p)}</td><td class="n nw">${p.ext == null ? '–' : (p.typical ? '' : '≥ ') + r(p.ext, p.ext % 1 ? 1 : 0)}</td></tr>`).join('')}
+  ${ps.map(p => `<tr><td><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.maker)} ${esc(p.name)}</a></td>${p.dL == null ? '' : `<td class="n nw">${diffL(p.dL)}</td>`}<td class="n nw">${sheetL(p)}</td><td class="n nw">${p.ext == null ? '–' : extract(p)}</td></tr>`).join('')}
   </tbody></table></div>`;
 const ownNote = g => S.malts.find(m => m.id === g.maltId)?.subs || '';
+// Lookup in the Malt library: one product in, the closest product of each other maltster out.
+let subPick = null; // entry of G.LIST; kept until the app closes
+const prodName = p => `${p.maker} ${p.name}`;
+PICKERS.subQ = {
+  text: () => subPick ? prodName(subPick) : '',
+  rows(q) {
+    const hits = G.search(q);
+    return {
+      html: hits.map(p => pickRow('subQ', G.LIST.indexOf(p), p === subPick, `<b>${esc(prodName(p))}</b><span>${sheetL(p)} °L · ${esc(G.TYPES[p.type])}</span>`)).join('') || '<li class="none" role="presentation">No product in the cross-reference matches.</li>',
+      start: q ? 0 : hits.indexOf(subPick),
+    };
+  },
+  pick(i) { subPick = G.LIST[+i]; $('#subQ').value = this.text(); $('#subOut').innerHTML = subResult(); },
+};
+function subResult() {
+  const p = subPick; if (!p) return '';
+  const ps = G.substitutesOf(p);
+  return `<p class="soft" style="margin-top:10px">${esc(G.TYPES[p.type])} · ${sheetL(p)} °L${p.ext == null ? '' : ` · extract ${extract(p)} %`}</p>
+    ${ps.length ? subsTable(ps) : '<p class="soft">No product of this type from another maltster is within the color band.</p>'}`;
+}
 function subsBlock(g) {
   const ps = G.subsFor(g), note = ownNote(g);
   const noteHtml = note ? `<p class="soft">Note: ${esc(note)}</p>` : '';
@@ -1642,7 +1678,10 @@ V.malts = {
       <td><button class="x" data-act="delMalt" data-i="${i}" aria-label="Remove ${esc(m.name)}">×</button></td></tr>`).join('')}
     </tbody></table></div>
     <p class="soft" style="margin-top:10px">For acidulated malt the lactic acid is counted separately and the malt itself is treated like a pale base malt. Default 3 %: Weyermann states 1 to 2 %, but titrations by Troester (315 and 358 mEq/kg to pH 5.7) correspond to about 3 %.</p></section>
-    <section class="card"><h2>Maltster cross-reference</h2><p class="soft">${G.LIST.length} products from ${G.MAKERS.length} maltsters. Color and extract are copied from the linked sheets; a dash marks a value not given there. ${SUBS_RULE}</p>
+    <section class="card"><h2>Maltster cross-reference</h2>
+      ${pickField('subQ', 'Find a substitute', 'First letters of a malt')}
+      <div id="subOut" role="status">${subResult()}</div>
+      <p class="soft" style="margin-top:14px">${G.LIST.length} products from ${G.MAKERS.length} maltsters. Color and extract are copied from the linked sheets; a dash marks a value not given there. ${SUBS_RULE}</p>
       ${Object.entries(G.TYPES).map(([t, name]) => { const ps = G.LIST.filter(p => p.type === t).sort((a, b) => G.mid(a) - G.mid(b) || a.maker.localeCompare(b.maker)); return `<details><summary>${esc(name)} (${ps.length})</summary>${subsTable(ps)}</details>`; }).join('')}
     </section>`;
   }

@@ -39,7 +39,7 @@
     ...listed.map(x => ({ ...x, ...KEPT.find(k => k.id === x.id) })),
   ];
 
-  // Specific gravity → °P (ASBC polynomial)
+  // Specific gravity → °P (cubic as given by Dünweber, described there as based on ASBC data; original not traced)
   const plato = sg => -616.868 + 1111.14 * sg - 630.272 * sg * sg + 135.997 * sg * sg * sg;
 
   // Cells required [B] = r [10⁶/(mL·°P)] · V [mL] · P [°P] / 1000

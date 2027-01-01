@@ -39,6 +39,7 @@ tests/
   brew.test.js        IBU, strike water, calibration, style families
   safety.test.js      browser detection, install steps
   drive-sync.e2e.js   two-device sync against an in-memory Drive (Playwright; serves site/ itself)
+  batch-record.e2e.js brew-day readings, kept equipment values, clean copy (Playwright)
 .github/workflows/pages.yml   tests on every pull request and push; deploy of site/ to Pages after tests pass on main
 package.json          npm test, npm run e2e
 ```
@@ -49,7 +50,7 @@ package.json          npm test, npm run e2e
 npm ci
 npm test                                   # unit tests
 npx playwright install --with-deps chromium
-npm run e2e                                # end-to-end Drive sync
+npm run e2e                                # end-to-end Drive sync and batch record
 ```
 
 ### Deployment

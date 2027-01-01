@@ -1,0 +1,83 @@
+// End-to-end check of the batch record on a phone-size screen: brew-day readings, equipment values kept by a
+// brewed batch, and a clean copy. Run: npm run e2e (needs Playwright with Chromium).
+const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
+const { chromium, devices } = require('playwright');
+const SITE = path.join(__dirname, '..', 'site');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const srv = http.createServer((q, s) => {
+  let f = path.join(SITE, new URL(q.url, 'http://x').pathname.replace('/brew-lab/', '/')); if (f.endsWith('/')) f += 'index.html';
+  fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'text/plain' }); s.end(d); });
+});
+(async () => {
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const br = await chromium.launch();
+  const c = await br.newContext({ ...devices['Pixel 7'], serviceWorkers: 'block' });
+  await c.addInitScript(() => { sessionStorage.setItem('brewlab:browser', '1'); localStorage.setItem('brewlab:lastActive', String(Date.now())); });
+  const p = await c.newPage(); p.setDefaultTimeout(4000);
+  const errors = []; p.on('pageerror', e => errors.push(e.message));
+  await p.goto(`http://127.0.0.1:${srv.address().port}/brew-lab/app/`);
+  const go = async v => { await p.evaluate(x => { location.hash = x; }, v); await p.waitForTimeout(60); };
+  const txt = s => p.locator(s).first().innerText();
+  const fill = async (s, v) => { await p.fill(s, v); await p.press(s, 'Tab'); await p.waitForTimeout(50); };
+  const batches = async () => { await p.waitForTimeout(500); return p.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('brewlab:doc:batch')).map(k => JSON.parse(localStorage[k]))); };
+  const step = async t => { await p.click(`.pills button[title="${t}"]`); await p.waitForTimeout(30); };
+  await p.click('[data-act=example]');
+
+  // Planning follows Equipment
+  await go('equipment'); await fill('[data-k="eq.effPct"]', '80'); await go('recipe');
+  const og80 = (await txt('#gkpi')).match(/1\.\d+/)[0];
+  await go('equipment'); await fill('[data-k="eq.effPct"]', '72'); await go('recipe');
+  const og72 = (await txt('#gkpi')).match(/1\.\d+/)[0]; assert.notStrictEqual(og80, og72, 'planning follows Equipment');
+
+  // Another acid clears the planned dose
+  await go('water'); await p.evaluate(() => { document.querySelector('#ws5 details').open = true; });
+  await p.fill('[data-k="b.water.acidPlan"]', '5'); await p.selectOption('[data-k="b.water.acid"]', 'phos10');
+  assert.strictEqual((await batches())[0].water.acidPlan, null, 'planned dose cleared with the acid');
+  await p.click('#undo'); assert.strictEqual((await batches())[0].water.acidPlan, 5, 'undo restores the dose');
+  await p.evaluate(() => { document.querySelector('#ws5 details').open = true; }); await p.selectOption('[data-k="b.water.acid"]', 'lac88');
+  await p.selectOption('[data-k="b.water.source"]', 'custom'); await go('brewday');
+  assert.match(await txt('.bdstep'), /tap or custom/); await go('water'); await p.selectOption('[data-k="b.water.source"]', 'ro');
+
+  // Brew day: order, ingredients, both pH readings
+  await go('brewday');
+  const titles = await p.$$eval('.pills button', a => a.map(x => x.title));
+  assert.deepStrictEqual(titles.slice(-4), ['Chill', 'Original gravity and volume', 'Oxygenate', 'Pitch yeast']);
+  await fill('[data-bd="bd-water-tds"]', '4'); assert.strictEqual((await batches())[0].status, 'Planning', 'water check keeps planning');
+  await step(titles[3]); assert.match(await txt('.bdstep'), /68–77 °F/);
+  assert.strictEqual(await p.locator('[data-bd="bd-mash15-pH-trim"]').count(), 0);
+  await fill('[data-bd="bd-mash15-pH"]', '5.52'); await fill('[data-bd="bd-mash15-pH-trim"]', '5.41');
+  assert.match(await txt('.bdstep .call'), /On target/);
+  let b = (await batches())[0];
+  assert.deepStrictEqual(b.log.filter(e => e.qty === 'pH').map(e => e.value), [5.52, 5.41]);
+  assert.strictEqual(b.status, 'Brew day'); assert.strictEqual(b.eq.effPct, 72);
+  await step('Boil, 60 min'); assert.match(await txt('.bdstep'), /1 tablet Whirlfloc/);
+  await step('Flame out'); await fill('[data-bd="bd-knockout-vol"]', '6.1');
+  await step('Original gravity and volume'); await fill('[data-bd="bd-knockout-sg"]', '1.049'); await fill('[data-bd="bd-ferm-vol"]', '5');
+  await step('Pitch yeast'); await p.click('[data-act=pitchNow]'); await p.click('[data-act=bdFinish]');
+
+  // Calibration changes Equipment, not the brewed batch
+  await go('notebook'); const before = await txt('#pvm'); assert.match(before, /after the trim/);
+  await p.click('[data-act=applyCal][data-k=effPct]'); assert.strictEqual(await txt('#pvm'), before, 'prediction kept');
+  await go('recipe'); assert.ok((await txt('#gkpi')).includes(og72));
+
+  // Copy: plan kept, records left out, current equipment
+  await go('shop'); await p.locator('[data-act=have]').first().check();
+  await go('recipe'); await p.click('[data-act=dupBatch]');
+  b = (await batches()).find(x => /copy/.test(x.name));
+  assert.strictEqual(b.yeast.log.pitchAt, ''); assert.strictEqual(b.brewday.step, 0); assert.deepStrictEqual(b.shop.have, {});
+  assert.strictEqual(b.eq, undefined); assert.strictEqual(b.log.length, 0); assert.strictEqual(b.grains.length, 4); assert.strictEqual(b.yeast.starter.steps.length, 1);
+
+  // Dry yeast: no date needed; sprinkled dry on the sheet; temperatures in °F, stored in °C
+  await p.click('#strainQ'); await p.fill('#strainQ', '34/70'); await p.keyboard.press('Enter'); await go('yeast');
+  assert.ok(!/date/.test(await txt('#ystatus')));
+  assert.match(await txt('#rehyd'), /77–84 °F/); await fill('[data-k="b.yeast.dry.rehydC"]', '77-86');
+  assert.strictEqual((await batches()).find(x => /copy/.test(x.name)).yeast.dry.rehydC, '25-30'); assert.match(await txt('#rehyd'), /77-86 °F/);
+  await p.selectOption('[data-k="b.yeast.dry.method"]', 'sprinkle'); await go('sheet');
+  const sheet = await txt('.sheet'); assert.match(sheet, /Sprinkle dry/); assert.ok(!/Rehydrate/.test(sheet));
+
+  // Malt library: the default pH follows the color at once
+  await go('malts'); const ph = await p.inputValue('[data-k="malts.1.pHDI"]'); await fill('[data-k="malts.1.L"]', '9');
+  assert.notStrictEqual(await p.inputValue('[data-k="malts.1.pHDI"]'), ph);
+  assert.deepStrictEqual(errors, []);
+  console.log('batch record: ok'); await br.close(); srv.close();
+})().catch(e => { console.error(e); process.exit(1); });

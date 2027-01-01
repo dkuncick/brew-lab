@@ -4,7 +4,7 @@
   "description": "Brew lab: static PWA for home brewing, served by GitHub Pages from site/",
   "scripts": {
     "test": "node --test tests/chem.test.js tests/yeast.test.js tests/brew.test.js tests/grains.test.js tests/safety.test.js tests/style.test.js",
-    "e2e": "node tests/drive-sync.e2e.js"
+    "e2e": "node tests/drive-sync.e2e.js && node tests/batch-record.e2e.js"
   },
   "devDependencies": {
     "playwright": "1.63.0"

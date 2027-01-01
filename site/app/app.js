@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.18.0';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.17.0', text: 'Recipe: the yeast list now holds the White Labs and Wyeast strains and can be searched by name, number or maker. Values are copied from each maker’s own page.' };
+const NEWS = { version: '1.18.0', text: 'Substitutes from eight maltsters, matched by malt type and color: under each malt on Recipe and on the Shopping list. The full list is in the Malt library.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -33,8 +33,9 @@ const DEF_MALTS = [
   malt('Caramel 60', 'crystal', 60, 34), malt('Chocolate malt', 'roast', 350, 28), malt('Carafa Special II (dehusked)', 'roast', 425, 32),
   malt('Roasted barley', 'roast', 500, 25), malt('Acidulated malt (Sauermalz)', 'acid', 2, 33),
 ];
-// Also sold as / substitutes, by malt id (seeded into the library; editable).
-const MALT_SUBS = {
+// Substitute notes seeded before 1.18.0. They had no source and are removed where unchanged; the
+// cross-reference in grains.js (maltster sheets) replaces them. Notes edited by hand stay.
+const OLD_SUBS = {
   'pilsner-malt': 'Pilsen malt, Pils 2-row', 'pale-ale-malt': 'Maris Otter, Golden Promise, UK pale',
   'vienna-malt': 'Vienna (Weyermann, Best, Briess)', 'munich-light-type-i-': 'Munich I, light Munich ~6 °L',
   'munich-dark-type-ii-': 'Munich II, dark Munich ~10 °L', 'melanoidin-malt': 'Aromatic malt (Dingemans, Briess)',
@@ -44,7 +45,8 @@ const MALT_SUBS = {
   'carafa-special-ii-dehusked-': 'Dehusked black malt (Blackprinz, Midnight Wheat)', 'roasted-barley': 'Black barley (darker)',
   'acidulated-malt-sauermalz-': 'Acid malt, Sauermalz',
 };
-for (const m of DEF_MALTS) m.subs = MALT_SUBS[m.id] || '';
+const dropOldSubs = m => { if (m.subs === undefined || m.subs === OLD_SUBS[m.id]) m.subs = ''; };
+DEF_MALTS.forEach(dropOldSubs);
 // Targets of a batch without a style family; replaced by the family's values once a style is set.
 const DEF_TARGET = { Ca: 50, Mg: '', Na: '', Cl: 60, SO4: 60 };
 const STAGES = [
@@ -236,7 +238,7 @@ function readAll() {
   S.eq = { ...structuredClone(DEF_EQ), ...(eq || {}) };
   S.malts = Array.isArray(ml?.list) ? ml.list : structuredClone(DEF_MALTS);
   S.malts.forEach(refreshMalt);
-  for (const m of S.malts) if (m.subs === undefined) m.subs = MALT_SUBS[m.id] || '';
+  S.malts.forEach(dropOldSubs);
   if (Array.isArray(ml?.list) && !S.malts.some(m => m.id === 'aromatic-malt')) S.malts.splice(S.malts.findIndex(m => m.id === 'melanoidin-malt') + 1 || S.malts.length, 0, structuredClone(DEF_MALTS.find(m => m.id === 'aromatic-malt')));
   S.settings = { units: 'us', ha: { url: '', beerEntity: '', fridgeEntity: '', setpointEntity: '' }, ...(st || {}) };
   S.batches = {};
@@ -660,11 +662,12 @@ V.recipe = {
       <section class="card"><div class="row" style="justify-content:space-between"><h2>Grain bill</h2><button data-act="addGrain">Add malt</button></div>
         <div class="kpis k3 top" id="gkpi"></div>
         ${b.grains.length ? `<div class="scroll"><table><thead><tr><th>Malt</th><th class="n">Amount</th><th class="n">%</th><th class="n">Color</th><th></th></tr></thead><tbody>
-        ${b.grains.map((g, i) => `<tr><td><select data-act="grainPick" data-i="${i}" aria-label="Malt">${S.malts.some(m => m.id === g.maltId) ? '' : `<option>${esc(g.name)}</option>`}${S.malts.map(m => `<option value="${esc(m.id)}" ${m.id === g.maltId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></td>
+        ${b.grains.map((g, i) => `<tr class="grow"><td><select data-act="grainPick" data-i="${i}" aria-label="Malt">${S.malts.some(m => m.id === g.maltId) ? '' : `<option>${esc(g.name)}</option>`}${S.malts.map(m => `<option value="${esc(m.id)}" ${m.id === g.maltId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></td>
           <td class="n"><span class="unit">${inp(`b.grains.${i}.kg`, 'mass', { aria: 'Amount' })}<span>${unitOf('mass')}</span></span></td>
           <td class="n" id="pct${i}"></td><td class="n nw">${r(g.L, 0)} °L</td>
-          <td><button class="x" data-act="delGrain" data-i="${i}" aria-label="Remove ${esc(g.name)}">×</button></td></tr>`).join('')}
-        </tbody></table></div><p class="soft" style="margin-top:8px">Malt values are copied into the batch when a malt is selected; later library edits do not change existing records. Values are edited in the Malt library.</p>`
+          <td><button class="x" data-act="delGrain" data-i="${i}" aria-label="Remove ${esc(g.name)}">×</button></td></tr>
+          <tr class="subrow"><td colspan="5">${subsBlock(g)}</td></tr>`).join('')}
+        </tbody></table></div><p class="soft" style="margin-top:8px">Malt values are copied into the batch when a malt is selected; later library edits do not change existing records. Values are edited in the Malt library. ${b.grains.length ? SUBS_RULE : ''}</p>`
         : `<p class="soft">No malts. Volumes, gravity and the water plan appear once a malt is added.</p>`}
       </section>
       <section class="card"><h2>Brew-day numbers</h2>
@@ -1400,13 +1403,35 @@ V.ferment = {
   }
 };
 
+// ----- Malt substitutes (grains.js) -----
+const G = window.Grains;
+const SUBS_RULE = `Substitutes share the malt type and have a mean sheet color within ±${r(G.BAND * 100, 0)} % of the recipe malt, at least ±${G.BAND_MIN} °L (app setting). Δ is the mean sheet color minus that of the recipe malt.`;
+const lov = x => r(x, x < 10 ? 1 : 0);
+const sheetL = p => p.lo == null ? `≤ ${lov(p.hi)}` : p.hi == null ? `≥ ${lov(p.lo)}` : p.lo === p.hi ? lov(p.lo) : `${lov(p.lo)}–${lov(p.hi)}`;
+const diffL = d => { const t = lov(Math.abs(d)); return +t === 0 ? '0' : (d < 0 ? '−' : '+') + t; };
+const subsTable = ps => `<div class="scroll"><table><thead><tr><th>Product</th>${ps[0]?.dL == null ? '' : '<th class="n" title="Sheet color minus recipe malt color">Δ [°L]</th>'}<th class="n">Color [°L]</th><th class="n">Extract [%]</th></tr></thead><tbody>
+  ${ps.map(p => `<tr><td><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.maker)} ${esc(p.name)}</a></td>${p.dL == null ? '' : `<td class="n nw">${diffL(p.dL)}</td>`}<td class="n nw">${sheetL(p)}</td><td class="n nw">${p.ext == null ? '–' : (p.typical ? '' : '≥ ') + r(p.ext, p.ext % 1 ? 1 : 0)}</td></tr>`).join('')}
+  </tbody></table></div>`;
+const ownNote = g => S.malts.find(m => m.id === g.maltId)?.subs || '';
+function subsBlock(g) {
+  const ps = G.subsFor(g), note = ownNote(g);
+  const noteHtml = note ? `<p class="soft">Note: ${esc(note)}</p>` : '';
+  if (!ps.length) return `<p class="soft">No substitute in the cross-reference.</p>${noteHtml}`;
+  return `<details><summary>Substitutes (${ps.length})</summary>${subsTable(ps)}${noteHtml}</details>`;
+}
+// One line for the shopping list: the closest product of each maltster, color difference in brackets.
+function subsLine(g) {
+  const ps = G.nearest(g), note = ownNote(g);
+  return [ps.length ? `Substitutes: ${ps.map(p => `${p.maker} ${p.name} (${diffL(p.dL)}\u00a0°L)`).join(', ')}` : '', note ? `Note: ${note}` : ''].filter(Boolean).join('. ');
+}
+
 // ----- Shopping list -----
 // Built from the recipe and the water plan each time; nothing is stock-tracked.
 const ceilTo = (x, step) => Math.ceil(x / step - 1e-9) * step;
 function shopItems(b) {
   const c = calc(b), groups = [];
   const grains = {};
-  for (const g of b.grains) { const k = g.maltId || g.name; grains[k] ??= { name: g.name, kg: 0, subs: S.malts.find(m => m.id === g.maltId)?.subs || '' }; grains[k].kg += +g.kg || 0; }
+  for (const g of b.grains) { const k = g.maltId || g.name; grains[k] ??= { name: g.name, kg: 0, subs: subsLine(g) }; grains[k].kg += +g.kg || 0; }
   const gl = Object.entries(grains).filter(([, g]) => g.kg > 0).map(([k, g]) => ({
     key: 'grain:' + k, name: g.name, amount: fmtU('mass', g.kg), subs: g.subs,
     note: us() ? `buy ${r(ceilTo(g.kg * LB, 0.25), 2)} lb` : `buy ${r(ceilTo(g.kg, 0.1), 1)} kg`,
@@ -1452,7 +1477,7 @@ V.shop = {
     if (!groups.length) { el.innerHTML = `<div class="empty">${glass(6)}<h2>Empty list</h2><p class="soft">Add malts, hops and yeast on the Recipe page.</p><a href="#recipe">Go to Recipe</a></div>`; return; }
     const left = groups.reduce((a, g) => a + g.items.filter(it => !b.shop.have[it.key]).length, 0);
     el.innerHTML = `<p class="soft noprint">${left ? `${left} item${left > 1 ? 's' : ''} to buy` : 'All items in stock.'}</p><div class="grid">${groups.map(g => `<section class="card shop"><h2>${esc(g.title)}</h2><ul>
-      ${g.items.map(it => `<li class="${b.shop.have[it.key] ? 'got' : ''}"><label><input type="checkbox" data-act="have" data-key="${esc(it.key)}" ${b.shop.have[it.key] ? 'checked' : ''}><span><b>${esc(it.name)}</b><span class="soft">${esc(it.note)}</span>${it.subs ? `<span class="soft subs">Also sold as / substitute: ${esc(it.subs)}</span>` : ''}</span><span class="num amt">${esc(it.amount)}</span></label></li>`).join('')}
+      ${g.items.map(it => `<li class="${b.shop.have[it.key] ? 'got' : ''}"><label><input type="checkbox" data-act="have" data-key="${esc(it.key)}" ${b.shop.have[it.key] ? 'checked' : ''}><span><b>${esc(it.name)}</b><span class="soft">${esc(it.note)}</span>${it.subs ? `<span class="soft subs">${esc(it.subs)}</span>` : ''}</span><span class="num amt">${esc(it.amount)}</span></label></li>`).join('')}
       </ul></section>`).join('')}</div>`;
   }
 };
@@ -1606,17 +1631,20 @@ const KINDS = [['base', 'Base / kilned'], ['crystal', 'Crystal / caramel'], ['ro
 V.malts = {
   html() {
     return `<div class="head"><div><h1>Malt library</h1><p class="soft" style="margin:6px 0 0">pHᵢ⁰ is the distilled-water mash pH; bᵢ the buffering capacity in mEq/(kg·pH). Defaults come from a published titration table by type and color; measured values replace them.</p></div><button class="pri" data-act="addMalt">Add malt</button></div>
-    <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Type</th><th>Color [°L]</th><th>Extract [ppg]</th><th>pHᵢ⁰</th><th>bᵢ</th><th>Lactic [%]</th><th>Also sold as / substitutes</th><th>Source</th><th></th></tr></thead><tbody>
+    <section class="card"><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Type</th><th>Color [°L]</th><th>Extract [ppg]</th><th>pHᵢ⁰</th><th>bᵢ</th><th>Lactic [%]</th><th>Substitute notes</th><th>Source</th><th></th></tr></thead><tbody>
     ${S.malts.map((m, i) => `<tr><td>${inp(`malts.${i}.name`, 'text', { aria: 'Name' })}</td>
       <td><select data-act="kind" data-i="${i}" aria-label="Type">${KINDS.map(([v, t]) => `<option value="${v}" ${v === m.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
       <td>${inp(`malts.${i}.L`, 'num', { d: 1, aria: 'Color' })}</td><td>${inp(`malts.${i}.ppg`, 'num', { d: 0, aria: 'Extract' })}</td>
       <td>${inp(`malts.${i}.pHDI`, 'num', { d: 2, step: '0.01', aria: 'pH DI' })}</td><td>${inp(`malts.${i}.b`, 'num', { d: 0, aria: 'Buffer' })}</td>
       <td>${m.kind === 'acid' ? inp(`malts.${i}.acidPct`, 'num', { d: 1, aria: 'Lactic acid percent' }) : ''}</td>
-      <td>${inp(`malts.${i}.subs`, 'text', { aria: 'Also sold as or substitutes', cls: 'subs' })}</td>
+      <td>${inp(`malts.${i}.subs`, 'text', { aria: 'Substitute notes', cls: 'subs' })}</td>
       <td>${m.src === 'est' ? `<span class="soft">${{ table: 'Water, Table 9', near: 'Not in Table 9; nearest value', none: 'No source' }[C.maltBasis(m.kind, +m.L || 0)]}</span>` : `<span class="tag">Measured</span> <button class="ghost" data-act="estMalt" data-i="${i}">Use default</button>`}</td>
       <td><button class="x" data-act="delMalt" data-i="${i}" aria-label="Remove ${esc(m.name)}">×</button></td></tr>`).join('')}
     </tbody></table></div>
-    <p class="soft" style="margin-top:10px">For acidulated malt the lactic acid is counted separately and the malt itself is treated like a pale base malt. Default 3 %: Weyermann states 1 to 2 %, but titrations by Troester (315 and 358 mEq/kg to pH 5.7) correspond to about 3 %.</p></section>`;
+    <p class="soft" style="margin-top:10px">For acidulated malt the lactic acid is counted separately and the malt itself is treated like a pale base malt. Default 3 %: Weyermann states 1 to 2 %, but titrations by Troester (315 and 358 mEq/kg to pH 5.7) correspond to about 3 %.</p></section>
+    <section class="card"><h2>Maltster cross-reference</h2><p class="soft">${G.LIST.length} products from ${G.MAKERS.length} maltsters. Color and extract are copied from the linked sheets; a dash marks a value not given there. ${SUBS_RULE}</p>
+      ${Object.entries(G.TYPES).map(([t, name]) => { const ps = G.LIST.filter(p => p.type === t).sort((a, b) => G.mid(a) - G.mid(b) || a.maker.localeCompare(b.maker)); return `<details><summary>${esc(name)} (${ps.length})</summary>${subsTable(ps)}</details>`; }).join('')}
+    </section>`;
   }
 };
 
@@ -1789,6 +1817,7 @@ const ASSUMPTIONS = [
   `Starter growth without agitation (eq ${eqNo('grow')}) interpolates Figure 5.5 (p. 140), measured from 100 × 10<sup>9</sup> cells at 1.036 and 70 °F; regular shaking about doubles the new cells (p. 136).${cite('whiteZ')} Scaling with inoculation per liter and with gravity, the constant value below 12.5 and the straight decline above 200 × 10<sup>9</sup> cells L<sup>−1</sup> are app settings. Stir plate growth (eq ${eqNo('gx')}) follows Troester;${cite('troesterGrow')} it is applied per gram of dry malt extract, where Troester uses grams of extract, so it reads about 5 % high. Dry malt extract: 100 g L<sup>−1</sup> for 1.037 (eq ${eqNo('dme')}).${cite('wlStarter')} Step times of 24 h (stir plate), 36 h (shaken) and 48 h (no agitation) are app settings within 24–48 h (p. 145).${cite('whiteZ')}`,
   `Pitch temperature: 2 °F below the fermentation temperature, within the 1–3 °F of p. 97,${cite('whiteZ')} but not below the maker’s range; Fermentis yeast is pitched at the fermentation temperature.${cite('ferm04')} With no temperature entered, fermentation is 2 °F above the low end of the maker’s range (app setting; Fermentis: the low end), or 20 °C for ale and 10 °C for lager without a strain (p. 94).${cite('whiteZ')}`,
   `Ion ranges per style family are Brew lab defaults: working values, not a published table.`,
+  `Malt substitutes match by malt type and sheet color, the middle of the printed range. The band of ±20 %, at least ±1 °L, is an app setting. Color and extract are the maltsters’ own figures, linked per product in the Malt library; flavor is not compared, and extract is for information because makers differ in grind and basis.`,
 ];
 
 V.method = {

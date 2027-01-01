@@ -157,7 +157,7 @@
         const remote = {};
         for (const f of files) {
           let k = f.appProperties?.key;
-          if (!k && (f.parents || []).includes(root)) k = { 'equipment.json': 'equipment', 'malts.json': 'malts', 'settings.json': 'settings' }[f.name];
+          if (!k && (f.parents || []).includes(root)) k = { 'equipment.json': 'equipment', 'malts.json': 'malts', 'settings.json': 'settings', 'fridge.json': 'fridge' }[f.name];
           if (!k && (f.parents || []).includes(bdir)) { try { const d = await download(f.id); if (d?.id) { k = 'batch:' + d.id; f.data = d; } } catch (e) { } }
           if (!k) continue;
           if (!remote[k] || f.modifiedTime > remote[k].modifiedTime) remote[k] = f;

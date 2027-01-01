@@ -16,7 +16,7 @@
 --panel:light-dark(#f7f1ec,#1e130d);--line:light-dark(#e6dbd2,#3a2a20);
 --malt:#3a1a0e;--malt2:#5b2c17;--onmalt:#f6e7d8;--onmalt2:#d8bba5;
 --hop:light-dark(#4f7d16,#9ccc4a);--hopbg:light-dark(#eaf3dc,#22301a);--warn:light-dark(#a33d12,#ff9a6b);--warnbg:light-dark(#fbe9df,#3a1c10);
---field:light-dark(#ffffff,#170e09);
+--field:light-dark(#ffffff,#170e09);--hint:light-dark(#96877c,#86766a);
 --fs-title:clamp(32px,4vw,46px);--fs-h2:26px;--fs-h3:20px;--fs-body:16px;--fs-small:14px;--fs-num:30px;--fs-headline:40px;
 --fs-l-text:18px;--fs-l-title:30px;--fs-l-control:20px;--fs-l-nav:17px;--fs-l-clock:clamp(48px,12vw,84px);--fs-print:12pt;
 --sig-off:#8a7a70;--sig-ok:#9ccc4a;--sig-amber:#e3a23a;--sig-risk:#ff6b3d;--sig-risk-text:#ffb08f;--amber:#c27c12;
@@ -120,6 +120,7 @@ label.wide,.pick{grid-column:1/-1}
 @media (hover:hover){.pick li[data-pick]:hover{background:var(--hopbg)}}
 input,select,textarea{font:var(--fs-body) Barlow,sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:44px;width:100%}
 textarea{min-height:90px;resize:vertical}
+input[type=number]{font-weight:600}input::placeholder,textarea::placeholder{color:var(--hint);font-style:italic;font-weight:400;opacity:1}
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--hop);outline-offset:1px}
 .unit{display:flex;align-items:center;gap:6px}.unit span{font-size:var(--fs-small);color:var(--soft);white-space:nowrap}
 button{font:600 var(--fs-body) Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}

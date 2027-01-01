@@ -109,6 +109,8 @@ main{padding:clamp(20px,3vw,40px) max(3vw,16px) 80px;max-width:1240px;width:100%
 section.card{background:var(--panel);border-radius:14px;padding:18px}
 .fields{display:grid;gap:12px 14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr))}
 label{display:flex;flex-direction:column;gap:4px;font-size:var(--fs-small);color:var(--soft);font-weight:500}
+/* Boxes in one row line up also where a label takes two lines */
+.fields>label:not(.row){justify-content:flex-end}
 label.wide,.pick{grid-column:1/-1}
 .pick{position:relative;display:flex;flex-direction:column;gap:4px;scroll-margin-top:150px}
 .pick ul{position:absolute;top:100%;left:0;right:0;z-index:4;margin:4px 0 0;padding:0;list-style:none;max-height:320px;overflow-y:auto;overscroll-behavior:contain;background:var(--field);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px var(--shadow)}

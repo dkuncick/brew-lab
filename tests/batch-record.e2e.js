@@ -87,6 +87,27 @@ const srv = http.createServer((q, s) => {
   await p.selectOption('[data-k="b.yeast.dry.method"]', 'sprinkle'); await go('sheet');
   const sheet = await txt('.sheet'); assert.match(sheet, /Sprinkle dry/); assert.ok(!/Rehydrate/.test(sheet));
 
+  // Strain choice: pack, sachet and starter cards follow it, and a cleared strain leaves nothing behind
+  const cards = () => p.$$eval('#view h2, main h2', h => [...new Set(h.map(x => x.textContent))].filter(x => /^(Dry yeast|Rehydration|Liquid yeast|Repitch from slurry|Starter)$/.test(x)));
+  const pick = async t => { await go('recipe'); await p.click('#strainQ'); await p.locator('#strainQList li', { hasText: t }).first().click(); await p.waitForTimeout(50); };
+  const sg = () => p.getAttribute('[data-k="b.ferm.sched.restSG"]', 'placeholder');
+  await go('batches'); await p.click('[data-act=newBatch]'); await go('recipe');
+  assert.strictEqual(await p.inputValue('#strainQ'), 'No strain'); assert.strictEqual(await txt('#ysum'), 'No strain selected.');
+  await go('yeast'); assert.deepStrictEqual(await cards(), [], 'new batch: no preparation'); assert.strictEqual(await sg(), '');
+  await pick('WLP004'); await go('yeast'); assert.deepStrictEqual(await cards(), ['Liquid yeast', 'Starter']);
+  await pick('Other (enter below)'); assert.strictEqual(await p.inputValue('#strainQ'), 'Other (enter below)'); assert.strictEqual(await p.inputValue('[data-k="b.yeast.name"]'), '');
+  await go('yeast'); assert.deepStrictEqual(await cards(), [], 'Other: no cards until a form is chosen');
+  await go('recipe'); await p.selectOption('[data-k="b.yeast.form"]', 'dry'); await go('yeast'); assert.deepStrictEqual(await cards(), ['Dry yeast', 'Rehydration']);
+  await go('recipe'); await fill('[data-k="b.yeast.name"]', ' '); await p.selectOption('[data-k="b.yeast.form"]', 'liquid'); assert.strictEqual(await txt('#ysum'), 'No strain selected.');
+  await pick('WLP004'); await pick('No strain'); assert.strictEqual(await p.inputValue('#strainQ'), 'No strain');
+  await p.click('#undo'); assert.match(await p.inputValue('#strainQ'), /WLP004/); await pick('No strain'); await go('yeast'); assert.deepStrictEqual(await cards(), []);
+  // Schedule boxes of one row line up, at phone and desktop widths
+  for (const width of [412, 820, 1200, 1920]) {
+    await p.setViewportSize({ width, height: 900 }); await p.waitForTimeout(50);
+    const off = await p.$$eval('.fields', fs => fs.flatMap(f => { const q = [...f.querySelectorAll(':scope > label:not(.row)')].map(l => [l.getBoundingClientRect().bottom, l.querySelector('input,select').getBoundingClientRect().bottom]); return q.filter(x => q.some(y => Math.abs(x[0] - y[0]) < 1 && Math.abs(x[1] - y[1]) > 1)); }));
+    assert.deepStrictEqual(off, [], 'boxes line up at ' + width);
+  }
+
   // Malt library: the default pH follows the color at once
   await go('malts'); const ph = await p.inputValue('[data-k="malts.1.pHDI"]'); await fill('[data-k="malts.1.L"]', '9');
   assert.notStrictEqual(await p.inputValue('[data-k="malts.1.pHDI"]'), ph);

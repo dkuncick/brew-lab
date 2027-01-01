@@ -140,7 +140,7 @@ One owner per input. Elsewhere the value is shown read-only with a link to its o
 | Pitch temperature (actual) | Brew day, Pitch step | Fermentation (with target) |
 | Fermentation temperature | Yeast | Fermentation |
 | Pitch temperature (target) | Derived from the fermentation temperature and the strain range | Yeast, Brew day Chill and Pitch steps, Fermentation |
-| Equipment values | Equipment | Volumes and temperatures on Recipe, Water and Brew day |
+| Equipment values | Equipment; a batch that has left Planning keeps its own copy | Volumes and temperatures on Recipe, Water and Brew day |
 
 ## 7. Wording
 

@@ -58,7 +58,7 @@ GitHub Actions (`.github/workflows/pages.yml`) runs both test suites on every pu
 
 ### Releasing a change
 
-Bump `APP_VERSION` in `site/app/app.js` and `VERSION` in `site/app/sw.js` together (a test checks this). Installed copies pick up the new version on the next open.
+Bump `APP_VERSION` in `site/app/app.js` and `VERSION` in `site/app/sw.js` together, and write one line on what changed in `NEWS` (a test checks this). Installed copies pick up the new version on the next open.
 
 ### Rules
 

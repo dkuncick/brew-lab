@@ -120,6 +120,7 @@ No hard-coded colors in CSS or inline styles; `tests/style.test.js` enforces thi
 | Link vs button | A link navigates to another page or site. A button performs an action. The Next button is the one navigation button. |
 | Row remove (×) | Muted, 44px target, at the end of the row. Removal shows the undo bar. |
 | Undo bar | Toast at bottom center for 10 s, naming the item and amount, with an Undo button. Deletions that reach Google Drive wait for the window to close. |
+| Update note | `.news`: `--hopbg` bar at the top of every page after an update, with the version and one line on what changed. Stays until Close; shown once per version and device. |
 | Confirm | Only for deleting a whole batch (plus undo). |
 | Table | Numeric columns (values, ranges) right-aligned in both header and cells (`th.n`, `td.n`), tabular figures; text columns left-aligned. Units in the column header in square brackets, e.g. `[mg L⁻¹]`. Wide tables scroll sideways on phones. |
 | Touch targets | 44px minimum height for every control. |

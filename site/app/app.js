@@ -1156,7 +1156,7 @@ V.yeast = {
       ].map(x => `<li>${x}</li>`).join('');
     }
     const lq = $('#liqOut');
-    if (lq) lq.innerHTML = `<p>Viable cells: <b>${r(k.src, 0)} B</b> at ${r(k.viab * 100, 0)} % viability${k.viabMeas ? ' (measured)' : k.pack.id === 'pp' ? ' (White Labs, 6 months in the refrigerator)' : ' (no loss rate is published, so age is not counted)'}.</p>
+    if (lq) lq.innerHTML = `<p>Viable cells: <b>${r(k.src, 0)} B</b> at ${r(k.viab * 100, 0)} % viability${k.viabMeas ? ' (measured)' : k.pack.id === 'pp' ? ' (White Labs, 6 months in the refrigerator)' : ' (no sourced loss rate, so age is not counted)'}.</p>
       ${k.stale ? `<div class="warn">This pack is ${k.stale}: a starter shows that it is alive and rebuilds the count.</div>` : ''}
       ${k.makerPacks != null ? `<p><b>${esc(k.pack.name)}: ${k.makerPacks} pack${k.makerPacks > 1 ? 's' : ''} for this batch, no starter needed.</b> <span class="soft">The maker's rule for its own pack decides. The general count of ${r(k.need, 0)} B is meant for repitched yeast.</span></p>`
         : k.need ? `<p class="soft">Without a starter: ${k.packsNoStarter} pack${k.packsNoStarter > 1 ? 's' : ''} for ${r(k.need, 0)} B.</p>` : ''}`;
@@ -1698,16 +1698,16 @@ const eqNo = k => EQ[k].n;
 
 // References, ACS style. Web sources carry the access date of the check.
 const REF_LIST = [
-  ['palmerWater', 'Palmer, J.; Kaminski, C. <i>Water: A Comprehensive Guide for Brewers</i>; Brewers Publications: Boulder, CO, 2013.'],
-  ['kolbach', 'Kolbach, P. Der Einfluss des Brauwassers auf das pH von Würze und Bier. <i>Monatsschrift für Brauerei</i> (Wissenschaftliche Beilage) <b>1953</b>, <i>6</i> (5).'],
-  ['delange', 'deLange, A. J. Alkalinity, Hardness, Residual Alkalinity and Malt Phosphate: Factors in the Establishment of Mash pH. <i>Cerevisia</i> <b>2004</b>, <i>29</i> (4).'],
+  ['palmerWater', 'Palmer, J.; Kaminski, C. <i>Water: A Comprehensive Guide for Brewers</i>; Brewers Publications: Boulder, CO, 2013. Consulted: chapters 5 and 7; the other chapters by text search only.'],
+  ['kolbach', 'Kolbach, P. Der Einfluss des Brauwassers auf das pH von Würze und Bier. <i>Monatsschrift für Brauerei</i> (Wissenschaftliche Beilage) <b>1953</b>, <i>6</i> (5), as cited in deLange (next reference). Original not consulted.'],
+  ['delange', 'deLange, A. J. Alkalinity, Hardness, Residual Alkalinity and Malt Phosphate: Factors in the Establishment of Mash pH. <i>Cerevisia</i> <b>2004</b>, <i>29</i> (4). Consulted as galley proof: https://themodernbrewhouse.com/wp-content/uploads/2016/11/Final_galley.pdf (accessed 2027-01-01).'],
   ['troesterPH', 'Troester, K. The Effect of Brewing Water and Grist Composition on the pH of the Mash. braukaiser.com. http://braukaiser.com/documents/effect_of_water_and_grist_on_mash_pH.pdf (accessed 2026-12-20).'],
-  ['crc', 'Lide, D. R., Ed. <i>CRC Handbook of Chemistry and Physics</i>, 84th ed.; CRC Press: Boca Raton, FL, 2003.'],
-  ['palmerHTB', 'Palmer, J. J. <i>How to Brew</i>, 4th ed.; Brewers Publications: Boulder, CO, 2017.'],
-  ['rager', 'Rager, J. Calculating Hop Bitterness in Beer. <i>Zymurgy</i> (Special Issue) <b>1990</b>, 53–54.'],
+  ['crc', 'Dissociation Constants of Inorganic Acids and Bases, pp 8-40 to 8-41, and Dissociation Constants of Organic Acids and Bases, pp 8-42 to 8-51. Handbook tables posted by Colorado State University as CRC reference data; the pages do not state the edition. https://diverdi.colostate.edu/all_courses/CRC%20reference%20data/dissociation%20constants%20of%20inorganic%20acids%20and%20bases.pdf and https://diverdi.colostate.edu/all_courses/CRC%20reference%20data/dissociation%20constants%20of%20organic%20acids%20and%20bases.pdf (accessed 2027-01-01).'],
+  ['palmerHTB', 'Palmer, J. <i>How to Brew</i>, online edition. Consulted: chapter 16, https://howtobrew.com/section-3/chapter-16/ and chapter 18, https://howtobrew.com/section-3/chapter-18/ (accessed 2027-01-01). The printed editions were not consulted.'],
+  ['rager', 'Rager, J. Calculating Hop Bitterness in Beer. <i>Zymurgy</i>, Hops and Beer Special Issue, <b>1990</b>, as cited in Pyle, Norm Pyle’s Hops FAQ (listed below). Original not consulted.'],
   ['tinseth', 'Tinseth, G. Glenn’s Hop Utilization Numbers. https://realbeer.com/hops/research.html (accessed 2026-12-20).'],
   ['morey', 'Morey, D. A. Approximation of beer color from malt color units, as reposted in: Linton, M. Dan Morey on Beer Color Estimation. Brush Valley Brewer, Dec 8, 2009. https://brushvalleybrewer.marklinton.net/2009/12/08/dan-morey-on-beer-color-estimation/ (accessed 2026-12-20).'],
-  ['whiteZ', 'White, C.; Zainasheff, J. <i>Yeast: The Practical Guide to Beer Fermentation</i>; Brewers Publications: Boulder, CO, 2010.'],
+  ['whiteZ', 'White, C.; Zainasheff, J. <i>Yeast: The Practical Guide to Beer Fermentation</i>; Brewers Publications: Boulder, CO, 2010. Consulted: pp 75–85 and 94–171 only.'],
   ['wlCalc', 'White Labs. Calculator, PurePitch Next Generation HB. https://yeastman.com/calculator (accessed 2026-12-31).'],
   ['wlHome', 'White Labs. Reliable Pitch Rate for Reliable Fermentation (homebrew pouch label). https://blog.whitelabs.com/reliable-pitch-rate-for-reliable-fermentation (accessed 2026-12-31).'],
   ['wlViab', 'White Labs. PurePitch Next Generation for Home Brewers. https://www.whitelabs.com/Pure%20Pitch%20Next%20Generation%20For%20Home%20Brewers?id=83 (accessed 2026-12-31).'],
@@ -1802,12 +1802,12 @@ const ASSUMPTIONS = [
   `Mash pH refers to a sample cooled to 25 °C. Temperature effects on dissociation constants are neglected.`,
   `The mash is closed to CO<sub>2</sub> exchange. Carbonate constants: p<i>K</i><sub>1</sub> = 6.35, p<i>K</i><sub>2</sub> = 10.33 at 25 °C.${cite('crc')}`,
   `Each malt buffers linearly about its distilled-water mash pH (eq ${eqNo('zmalt')}). Default pH<sub><i>i</i></sub><sup>0</sup> and <i>b</i><sub><i>i</i></sub> are the means at each malt color in Table 9 (ch. 5, p. 87),${cite('palmerWater')} interpolated linearly between colors; outside the tabulated colors the nearest value is used, and adjuncts carry a working value without a source. Samples of one type differ: pale base malt spans 5.49–5.80 in the same chapter, so a mash pH reading decides;${cite('palmerWater', 'troesterPH', 'riffe')} measured values replace them.`,
-  `Ca<sup>2+</sup> and Mg<sup>2+</sup> act through the empirical Kolbach factors 3.5 and 7 (eq ${eqNo('zsalt')}).${cite('kolbach', 'delange')}`,
+  `Ca<sup>2+</sup> and Mg<sup>2+</sup> act through the empirical Kolbach factors 3.5 and 7 (eq ${eqNo('zsalt')}), taken from deLange, who cites Kolbach.${cite('kolbach', 'delange')} Kolbach measured wort; the mash tests of Troester gave 2.6–3.1 for calcium.${cite('troesterPH')}`,
   `Acid dissociation: lactic acid p<i>K</i><sub>a</sub> 3.86; phosphoric acid p<i>K</i><sub>a</sub> 2.15, 7.20, 12.35. Tabulated values differ by at most 0.03.${cite('crc')}`,
   `Ion concentrations from salts assume complete dissolution in the total water (eq ${eqNo('ion')}). Calcium chloride takes up water and food-grade product can hold 75–80 % CaCl<sub>2</sub>·2H<sub>2</sub>O (ch. 7, p. 151);${cite('palmerWater')} its purity is an Equipment input.`,
   `Gravity and volume relations (eqs ${eqNo('vpost')}–${eqNo('srm')}, ${eqNo('eff')}, ${eqNo('boil')}) use US customary units internally; stored values are SI and converted for display.`,
-  `Grain heat capacity is taken as 0.2 qt of water per lb of grain (eq ${eqNo('strike')}), equivalent to the mass-ratio form 0.4/<i>R</i>.${cite('palmerHTB')}`,
-  `Eq ${eqNo('ragU')} is a continuous fit to Rager’s tabulated utilization,${cite('rager')} as given in the Hops FAQ, which does not name the author of the fit.${cite('hopsFaq')} Whirlpool and dry-hop additions contribute no IBU; first-wort additions count as the full boil.`,
+  `Grain heat capacity is taken as 0.2 qt of water per lb of grain (eq ${eqNo('strike')}), converted and rounded from the mass-ratio form 0.4/<i>R</i>.${cite('palmerHTB')}`,
+  `Eq ${eqNo('ragU')} is a continuous fit to Rager’s tabulated utilization.${cite('rager')} Table and fit are both taken from the Hops FAQ, which does not name the author of the fit.${cite('hopsFaq')} Whirlpool and dry-hop additions contribute no IBU; first-wort additions count as the full boil.`,
   `Eq ${eqNo('plato')} is an empirical cubic fit, described as based on ASBC data for 0–20 °P with SG at 20 °C/20 °C;${cite('dunweber')} its primary source has not been traced.`,
   `Pitch rates: 0.75 (ale) and 1.5 (lager) × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup> (p. 122);${cite('whiteZ')} 1.5 for ale from 18 °P${cite('wlRates')} and 2.0 for lager above 15 °P.${cite('wlLager')} The book gives its rates for repitched yeast; fresh laboratory yeast can go up to 50 % lower (p. 122).`,
   `Strain values (attenuation, temperature, flocculation, alcohol tolerance) are copied from the product page of each strain;${cite('wlBank', 'wyBank')} a value absent there is shown as not given. Bacteria-only cultures are left out. The makers’ pack rules are applied to beer yeast only.`,
@@ -1815,15 +1815,16 @@ const ASSUMPTIONS = [
   `Dry yeast: the maker’s dose decides where there is one;${cite('ferm04')} Fermentis finds no difference between direct pitching and rehydration.${cite('fermE2U')} Otherwise the cells needed decide, at 10 × 10<sup>9</sup> viable cells g<sup>−1</sup> (app setting within 5–20, p. 124), and half are lost when sprinkled dry (p. 146).${cite('whiteZ')}`,
   `Slurry: 1 × 10<sup>9</sup> cells mL<sup>−1</sup> (app setting within 0.8–2, p. 124), used within 14 days (p. 161) and at 90 % viability or more (p. 165).${cite('whiteZ')} Without a measurement the limit of 90 % is used for the count.`,
   `Starter growth without agitation (eq ${eqNo('grow')}) interpolates Figure 5.5 (p. 140), measured from 100 × 10<sup>9</sup> cells at 1.036 and 70 °F; regular shaking about doubles the new cells (p. 136).${cite('whiteZ')} Scaling with inoculation per liter and with gravity, the constant value below 12.5 and the straight decline above 200 × 10<sup>9</sup> cells L<sup>−1</sup> are app settings. Stir plate growth (eq ${eqNo('gx')}) follows Troester;${cite('troesterGrow')} it is applied per gram of dry malt extract, where Troester uses grams of extract, so it reads about 5 % high. Dry malt extract: 100 g L<sup>−1</sup> for 1.037 (eq ${eqNo('dme')}).${cite('wlStarter')} Step times of 24 h (stir plate), 36 h (shaken) and 48 h (no agitation) are app settings within 24–48 h (p. 145).${cite('whiteZ')}`,
-  `Pitch temperature: 2 °F below the fermentation temperature, within the 1–3 °F of p. 97,${cite('whiteZ')} but not below the maker’s range; Fermentis yeast is pitched at the fermentation temperature.${cite('ferm04')} With no temperature entered, fermentation is 2 °F above the low end of the maker’s range (app setting; Fermentis: the low end), or 20 °C for ale and 10 °C for lager without a strain (p. 94).${cite('whiteZ')}`,
+  `Pitch temperature: 2 °F below the fermentation temperature, within the 1–3 °F of p. 97,${cite('whiteZ')} but not below the maker’s range; Fermentis yeast is pitched at the fermentation temperature, as stated for S-04${cite('ferm04')} and applied to the other Fermentis strains. With no temperature entered, fermentation is 2 °F above the low end of the maker’s range (app setting; Fermentis: the low end), or 20 °C for ale and 10 °C for lager without a strain (p. 94).${cite('whiteZ')}`,
   `Ion ranges per style family are Brew lab defaults: working values, not a published table.`,
   `Malt substitutes match by malt type and sheet color, the middle of the printed range. The band of ±20 %, at least ±1 °L, is an app setting. Color and extract are the maltsters’ own figures, linked per product in the Malt library; flavor is not compared, and extract is for information because makers differ in grind and basis.`,
+  `Color and extract potential of the default malts, the default Equipment values and the split of the planned acid dose between strike water and trim are working values without a cited source.`,
 ];
 
 V.method = {
   html() {
     const nomRows = NOM.map(([s, d, u]) => `<tr><td class="sym">${s}</td><td>${d}</td><td class="nw">${u}</td></tr>`).join('');
-    return `<div class="head"><div><h1>Method and equations</h1><p class="soft" style="margin:6px 0 0">Models, assumptions and sources behind every calculated value. Equation numbers match the sections on the Water and Yeast pages.</p></div></div>
+    return `<div class="head"><div><h1>Method and equations</h1><p class="soft" style="margin:6px 0 0">Models and assumptions behind the calculated values, with the sources consulted. Equation numbers match the sections on the Water and Yeast pages.</p></div></div>
     <div class="paper">
     <section class="card"><h2>1. Volumes and gravity</h2>
       <p>Water volumes follow from the volume into the fermenter, the losses and the boil-off; original gravity from the extract potential of the grist and the brewhouse efficiency;${cite('palmerHTB')} color from malt color units by Morey’s power law.${cite('morey')}</p>
@@ -1862,7 +1863,7 @@ V.method = {
     </section>
     <section class="card"><h2>Assumptions</h2><ol class="assume">${ASSUMPTIONS.map(a => `<li>${a}</li>`).join('')}</ol></section>
     <section class="card"><h2>Nomenclature</h2><div class="scroll"><table class="nomt"><thead><tr><th>Symbol</th><th>Definition</th><th>Unit</th></tr></thead><tbody>${nomRows}</tbody></table></div></section>
-    <section class="card"><h2>References</h2><ol class="refs">${REF_LIST.map(([, t]) => `<li>${t.replace(/(https?:\/\/[^\s<]+?)(?=\s|\)?\s*\(accessed|$)/g, '<a href="$1" rel="noopener">$1</a>')}</li>`).join('')}</ol></section>
+    <section class="card"><h2>References</h2><p class="soft">Articles and web pages were consulted for the values cited, not reviewed in full. Books state the parts consulted. “As cited in” marks a work known only through another source.</p><ol class="refs">${REF_LIST.map(([, t]) => `<li>${t.replace(/(https?:\/\/[^\s<]+?)(?=\s|\)?\s*\(accessed|$)/g, '<a href="$1" rel="noopener">$1</a>')}</li>`).join('')}</ol></section>
     </div>`;
   }
 };

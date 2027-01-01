@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.20.1';
+const APP_VERSION = '1.20.2';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.20.1', text: 'Brew day: other ingredients listed in the boil step, a second mash pH reading after a trim, and original gravity before the yeast is pitched. A brewed batch keeps its equipment values; a copied batch starts clean.' };
+const NEWS = { version: '1.20.2', text: 'Phone: full malt names on Recipe, and the current page stays in view in the tab bar. Water: salts are worked out without a tap. Shopping list: substitutes are folded.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -359,8 +359,9 @@ function calc(b) {
 function waterDone(b, c) {
   const w = b.water, dn = w.done || {};
   const src = c.src, srcOk = w.source !== 'custom' || ['Ca', 'Mg', 'Na', 'Cl', 'SO4', 'alk'].some(k => +src[k] > 0);
-  const salts = !!dn.salts || (w.mode === 'manual' && C.SALTS.some(s => +w.manual[s.id] > 0));
-  const o = { source: srcOk, target: w.tsrc === 'edited' || !!c.family, grist: !!c.ok, salts, acid: !!c.ok && !!c.dose };
+  const target = w.tsrc === 'edited' || !!c.family;
+  const salts = w.mode === 'auto' ? target : !!dn.salts || C.SALTS.some(s => +w.manual[s.id] > 0); // solved as soon as there is a target
+  const o = { source: srcOk, target, grist: !!c.ok, salts, acid: !!c.ok && !!c.dose };
   o.all = o.source && o.target && o.grist && o.salts && o.acid;
   return o;
 }
@@ -415,6 +416,12 @@ document.addEventListener('input', e => {
 const V = {};
 // Plan tabs in order; each ends with a link to the next one.
 const PLAN_NEXT = { recipe: ['water', 'Water'], water: ['yeast', 'Yeast'], yeast: ['shop', 'Shopping list'], shop: ['sheet', 'Brew sheet'], sheet: ['brewday', 'Brew day'] };
+// Folded sections stay open across a re-render. Key: summary text plus its place among equal ones.
+function openFolds(root) { const n = {}; return [...root.querySelectorAll('details')].map(d => { const t = d.querySelector('summary')?.textContent || ''; n[t] = (n[t] || 0) + 1; return [d, t + '|' + n[t]]; }); }
+function keepFolds(root, draw) { const was = new Set(openFolds(root).filter(([d]) => d.open).map(([, k]) => k)); draw(); for (const [d, k] of openFolds(root)) if (was.has(k)) d.open = true; }
+let drawn = null; // view on screen
+// Phone: the tab bar scrolls sideways; the current tab is brought to its middle.
+function showTab() { const n = $('#nav'), a = $('#nav a.on'); if (!a || n.scrollWidth <= n.clientWidth) return; const x = a.getBoundingClientRect(), y = n.getBoundingClientRect(); n.scrollLeft += x.left - y.left - (y.width - x.width) / 2; }
 function render() {
   if (!S.loaded) return;
   if (!V[view]) view = 'batches';
@@ -425,7 +432,9 @@ function render() {
   $('#curb').innerHTML = b ? `<span>Current batch</span><b>${esc(b.name)}</b><span>${esc(b.status)} · ${esc(b.date)}</span>` : '<span>No batch selected</span>';
   welcome();
   const nx = PLAN_NEXT[view];
-  $('#view').innerHTML = riskBanner() + V[view].html() + (nx && b ? `<div class="row nextrow noprint"><button class="pri" onclick="location.hash='${nx[0]}'">Next: ${nx[1]} →</button></div>` : '');
+  const draw = () => { $('#view').innerHTML = riskBanner() + V[view].html() + (nx && b ? `<div class="row nextrow noprint"><button class="pri" onclick="location.hash='${nx[0]}'">Next: ${nx[1]} →</button></div>` : ''); };
+  if (drawn === view) keepFolds($('#view'), draw); else { draw(); showTab(); }
+  drawn = view;
   if (newsDue()) $('#view').prepend(newsNote());
   syncLabel(); const ib = $('#install'); if (ib) ib.hidden = ENV.standalone;
   V[view].after?.();
@@ -478,7 +487,6 @@ const ACT = {
     toast(`Targets reset to ${c.family.name}`, () => { b.water.target = old; b.water.mashPH = oldPH; b.water.tsrc = oldS; save('batches/' + b.id); render(); });
   },
   useRec(t, b) { b.water.acidPlan = null; save('batches/' + b.id); render(); },
-  solveSalts(t, b) { b.water.mode = 'auto'; (b.water.done ??= {}).salts = true; save('batches/' + b.id); render(); },
   addSoda(t, b) { b.water.soda = Math.round(+t.dataset.g * 10) / 10; save('batches/' + b.id); render(); },
   addLog(t, b) {
     const g = id => $('#' + id)?.value ?? '';
@@ -704,10 +712,10 @@ V.recipe = {
     <div class="g2">
       <section class="card"><div class="row" style="justify-content:space-between"><h2>Grain bill</h2><button data-act="addGrain">Add malt</button></div>
         <div class="kpis k3 top" id="gkpi"></div>
-        ${b.grains.length ? `<div class="scroll"><table><thead><tr><th>Malt</th><th class="n">Amount</th><th class="n">%</th><th class="n">Color</th><th></th></tr></thead><tbody>
+        ${b.grains.length ? `<div class="scroll"><table class="compact grains"><thead><tr><th>Malt</th><th class="n">Amount</th><th class="n">%</th><th class="n">Color</th><th></th></tr></thead><tbody>
         ${b.grains.map((g, i) => `<tr class="grow"><td><select data-act="grainPick" data-i="${i}" aria-label="Malt">${S.malts.some(m => m.id === g.maltId) ? '' : `<option>${esc(g.name)}</option>`}${S.malts.map(m => `<option value="${esc(m.id)}" ${m.id === g.maltId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></td>
           <td class="n"><span class="unit">${inp(`b.grains.${i}.kg`, 'mass', { aria: 'Amount' })}<span>${unitOf('mass')}</span></span></td>
-          <td class="n" id="pct${i}"></td><td class="n nw">${r(g.L, 0)} °L</td>
+          <td class="n" id="pct${i}"></td><td class="n nw cap" data-l="Color">${r(g.L, 0)} °L</td>
           <td><button class="x" data-act="delGrain" data-i="${i}" aria-label="Remove ${esc(g.name)}">×</button></td></tr>
           <tr class="subrow"><td colspan="5">${subsBlock(g)}</td></tr>`).join('')}
         </tbody></table></div><p class="soft" style="margin-top:8px">Malt values are copied into the batch when a malt is selected; later library edits do not change existing records. Values are edited in the Malt library. ${b.grains.length ? SUBS_RULE : ''}</p>`
@@ -834,7 +842,7 @@ V.water = {
     }
     // 4. Salts
     const rows = C.SALTS.filter(s => c.salts[s.id] > 0), t = w.target;
-    $('#saltCta').innerHTML = d.salts ? '' : `<p>${w.mode === 'auto' ? 'Gypsum and calcium chloride fitted to the step 2 targets by least squares; Epsom salt and table salt join when Mg²⁺ or Na⁺ has a target.' : 'Manual grams are entered under Salt options.'}</p>${w.mode === 'auto' ? `<button class="pri" data-act="solveSalts"${d.target ? '' : ' disabled'}>Solve salts</button>${d.target ? '' : ' <span class="soft">Set the target profile first (step 2).</span>'}` : ''}`;
+    $('#saltCta').innerHTML = w.mode === 'manual' ? (d.salts ? '' : '<p class="soft">Manual grams are entered under Salt options.</p>') : d.target ? '<p class="soft">Solved for the step 2 targets; updates with the recipe.</p>' : '<p class="soft">Salts appear once the targets are set (step 2).</p>';
     if (!d.salts) $('#saltOut').innerHTML = '';
     else {
       const res = C.IONS.map(k => { const v = c.ionsT[k] || 0; if (t[k] === '' || t[k] == null) return `<tr><td>${IONLAB[k]}</td><td class="n">–</td><td class="n">${r(v, 0)}</td><td></td></tr>`; const tg = +t[k] || 0, dv = Math.round(v) - Math.round(tg); return `<tr><td>${IONLAB[k]}</td><td class="n">${r(tg, 0)}</td><td class="n">${r(v, 0)}</td><td class="n ${Math.abs(dv) <= Math.max(5, tg * 0.1) ? 'good' : 'bad'}">${dv > 0 ? '+' : ''}${dv}</td></tr>`; }).join('');
@@ -1552,9 +1560,9 @@ const ceilTo = (x, step) => Math.ceil(x / step - 1e-9) * step;
 function shopItems(b) {
   const c = calc(b), groups = [];
   const grains = {};
-  for (const g of b.grains) { const k = g.maltId || g.name; grains[k] ??= { name: g.name, kg: 0, subs: subsLine(g) }; grains[k].kg += +g.kg || 0; }
+  for (const g of b.grains) { const k = g.maltId || g.name; grains[k] ??= { name: g.name, kg: 0, subs: subsLine(g), subsN: G.nearest(g).length }; grains[k].kg += +g.kg || 0; }
   const gl = Object.entries(grains).filter(([, g]) => g.kg > 0).map(([k, g]) => ({
-    key: 'grain:' + k, name: g.name, amount: fmtU('mass', g.kg), subs: g.subs,
+    key: 'grain:' + k, name: g.name, amount: fmtU('mass', g.kg), subs: g.subs, subsN: g.subsN,
     note: us() ? `buy ${r(ceilTo(g.kg * LB, 0.25), 2)} lb` : `buy ${r(ceilTo(g.kg, 0.1), 1)} kg`,
   }));
   if (gl.length) groups.push({ title: 'Grain', items: gl });
@@ -1597,9 +1605,9 @@ V.shop = {
     const groups = shopItems(b);
     if (!groups.length) { el.innerHTML = `<div class="empty">${glass(6)}<h2>Empty list</h2><p class="soft">Add malts, hops and yeast on the Recipe page.</p><a href="#recipe">Go to Recipe</a></div>`; return; }
     const left = groups.reduce((a, g) => a + g.items.filter(it => !b.shop.have[it.key]).length, 0);
-    el.innerHTML = `<p class="soft noprint">${left ? `${left} item${left > 1 ? 's' : ''} to buy` : 'All items in stock.'}</p><div class="grid">${groups.map(g => `<section class="card shop"><h2>${esc(g.title)}</h2><ul>
-      ${g.items.map(it => `<li class="${b.shop.have[it.key] ? 'got' : ''}"><label><input type="checkbox" data-act="have" data-key="${esc(it.key)}" ${b.shop.have[it.key] ? 'checked' : ''}><span><b>${esc(it.name)}</b><span class="soft">${esc(it.note)}</span>${it.subs ? `<span class="soft subs">${esc(it.subs)}</span>` : ''}</span><span class="num amt">${esc(it.amount)}</span></label></li>`).join('')}
-      </ul></section>`).join('')}</div>`;
+    keepFolds(el, () => { el.innerHTML = `<p class="soft noprint">${left ? `${left} item${left > 1 ? 's' : ''} to buy` : 'All items in stock.'}</p><div class="grid">${groups.map(g => `<section class="card shop"><h2>${esc(g.title)}</h2><ul>
+      ${g.items.map(it => `<li class="${b.shop.have[it.key] ? 'got' : ''}"><label><input type="checkbox" data-act="have" data-key="${esc(it.key)}" ${b.shop.have[it.key] ? 'checked' : ''}><span><b>${esc(it.name)}</b><span class="soft">${esc(it.note)}</span></span><span class="num amt">${esc(it.amount)}</span></label>${it.subs ? `<details class="noprint"><summary>${it.subsN ? `Substitutes (${it.subsN})` : 'Note'}</summary><p class="soft">${esc(it.subs)}</p></details>` : ''}</li>`).join('')}
+      </ul></section>`).join('')}</div>`; });
   }
 };
 

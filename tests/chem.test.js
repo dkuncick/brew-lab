@@ -54,6 +54,34 @@ test('acidulated malt: lactic acid content and its effect on mash pH', () => {
   assert.ok(inMalt < 5.55, `3 % acidulated malt lowers pHₘ: ${inMalt}`);
 });
 
+test('malt defaults: Water Table 9 means, interpolated between colors, held beyond them', () => {
+  const e = (k, L) => C.estimateMalt(k, L);
+  assert.deepStrictEqual(e('base', 2), { pHDI: 5.68, b: 40 });
+  assert.deepStrictEqual(e('base', 10), { pHDI: 5.53, b: 36 });
+  assert.deepStrictEqual(e('base', 27), e('base', 10), 'darker kilned malts: nearest value');
+  assert.deepStrictEqual(e('crystal', 60), { pHDI: 4.67, b: 47 });
+  assert.deepStrictEqual(e('crystal', 10), e('crystal', 20));
+  near(e('crystal', 50).pHDI, (4.765 + 4.665) / 2, 0.006, 'caramel 50 °L');
+  assert.deepStrictEqual(e('roast', 500), { pHDI: 4.51, b: 42 });
+  assert.deepStrictEqual(e('acid', 2), e('base', 2));
+  assert.strictEqual(C.maltBasis('base', 1.6), 'table'); assert.strictEqual(C.maltBasis('base', 27), 'near');
+  assert.strictEqual(C.maltBasis('roast', 350), 'table'); assert.strictEqual(C.maltBasis('adjunct', 2), 'none');
+});
+
+test('calcium chloride purity: same ions, more grams', () => {
+  const t = { Ca: 60, Mg: '', Na: '', Cl: 60, SO4: 60 }, on = ['gyp', 'cacl', 'eps', 'nacl'], V = 28.4;
+  const pure = C.solveSalts(t, {}, on, V), p77 = C.solveSalts(t, {}, on, V, { cacl: 0.77 });
+  near(p77.cacl, pure.cacl / 0.77, 1e-6, 'CaCl₂ weighed [g]'); near(p77.gyp, pure.gyp, 1e-6, 'gypsum [g]');
+  const a = C.profile({}, pure, V), b = C.profile({}, p77, V, { cacl: 0.77 });
+  near(a.Ca, b.Ca, 1e-6, 'Ca²⁺'); near(a.Cl, b.Cl, 1e-6, 'Cl⁻');
+});
+
+test('Epsom salt and table salt need a Mg²⁺ or Na⁺ target', () => {
+  const on = ['gyp', 'cacl', 'eps', 'nacl'], t = { Ca: 50, Cl: 90, SO4: 120 };
+  for (const x of ['', 0]) { const s = C.solveSalts({ ...t, Mg: x, Na: x }, {}, on, 28.4); assert.strictEqual(s.eps, 0); assert.strictEqual(s.nacl, 0); }
+  const s = C.solveSalts({ ...t, Mg: 10, Na: 10 }, {}, on, 28.4); assert.ok(s.eps > 0 && s.nacl > 0);
+});
+
 test('service worker cache version follows the app version', () => {
   const app = fs.readFileSync(path.join(__dirname, '../site/app/app.js'), 'utf8');
   const sw = fs.readFileSync(path.join(__dirname, '../site/app/sw.js'), 'utf8');

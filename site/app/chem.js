@@ -56,26 +56,44 @@
     return Math.max(0, (alk - oh + h) / (-c.q));
   }
 
-  // ---- Malt defaults by type and color (estimates; replace with measurements) ----
+  // ---- Malt defaults by type and color (replace with measurements) ----
   // kind: base | crystal | roast | acid | adjunct
+  // Means of the samples at each color in Palmer & Kaminski, Water (2013), ch. 5, Table 9, p. 87
+  // (titrations by Troester and Bies et al.): [color °L, distilled-water pH, buffering mEq/(kg·pH)].
+  // Between tabulated colors: linear interpolation. Beyond them: the nearest tabulated value.
+  const MALT_TABLE = {
+    base: [[2, 5.68, 40.3], [10, 5.53, 35.95]],
+    crystal: [[20, 5.015, 33.6], [40, 4.765, 42.05], [60, 4.665, 47.4], [120, 4.71, 53.85]],
+    roast: [[300, 4.55, 43.65], [500, 4.51, 42.45]],
+  };
+  // How a default was obtained. table: color inside the tabulated range; near: outside it, nearest value used;
+  // none: type not in the table, working value without a source.
+  function maltBasis(kind, L) {
+    const t = MALT_TABLE[kind === 'acid' ? 'base' : kind];
+    if (!t) return 'none';
+    return kind !== 'acid' && L >= t[0][0] - 0.5 && L <= t[t.length - 1][0] + 0.5 ? 'table' : 'near';
+  }
   function estimateMalt(kind, L) {
     L = +L || 0;
-    if (kind === 'crystal') return { pHDI: +(5.22 - 0.00504 * L).toFixed(2), b: Math.round(55 + 0.05 * L) };
-    if (kind === 'roast') return { pHDI: 4.70, b: 45 };
-    if (kind === 'adjunct') return { pHDI: 6.00, b: 15 };
-    if (kind === 'acid') return { pHDI: 5.75, b: 40 };
-    return { pHDI: +Math.max(5.3, 5.78 - 0.024 * (L - 1.6)).toFixed(2), b: Math.round(38 + 1.2 * L) };
+    if (kind === 'adjunct') return { pHDI: 6.00, b: 15 }; // not in the table, no source
+    if (kind === 'acid') L = 2; // pale base malt; its lactic acid is counted separately
+    const t = MALT_TABLE[kind] || MALT_TABLE.base;
+    let i = 0; while (i < t.length - 2 && L > t[i + 1][0]) i++;
+    const [La, pa, ba] = t[i], [Lb, pb, bb] = t[i + 1], x = Math.min(1, Math.max(0, (L - La) / (Lb - La)));
+    return { pHDI: +(pa + (pb - pa) * x).toFixed(2), b: Math.round(ba + (bb - ba) * x) };
   }
 
   // ---- Water profile from source + salts ----
-  // salts: {id: grams}, V: L. Returns mg/L of Ca Mg Na Cl SO4 HCO3, plus OH mmol.
-  function profile(source, salts, V) {
+  // salts: {id: grams as weighed}, V: L. Returns mg/L of Ca Mg Na Cl SO4 HCO3.
+  // purity: {id: mass fraction of the named salt in the product}; 1 when not given.
+  const pureFrac = (purity, id) => purity?.[id] > 0 ? +purity[id] : 1;
+  function profile(source, salts, V, purity) {
     const out = { Ca: +source.Ca || 0, Mg: +source.Mg || 0, Na: +source.Na || 0, Cl: +source.Cl || 0, SO4: +source.SO4 || 0, HCO3: 0 };
     if (!(V > 0)) return out;
     for (const s of SALTS) {
       const gr = +salts[s.id] || 0;
       if (!gr) continue;
-      for (const k in s.phi) if (k in out) out[k] += s.phi[k] * gr / V;
+      for (const k in s.phi) if (k in out) out[k] += s.phi[k] * gr * pureFrac(purity, s.id) / V;
     }
     return out;
   }
@@ -100,14 +118,16 @@
     }
     return r;
   }
-  // target: {Ca..SO4 mg/L}; source: same; enabled: [saltId]; V: L total. Returns {id: grams}.
-  function solveSalts(target, source, enabled, V) {
-    const ids = enabled.filter(id => { const s = saltById(id); return s && !s.alkali; });
+  // target: {Ca..SO4 mg/L}; source: same; enabled: [saltId]; V: L total. Returns {id: grams as weighed}.
+  // Epsom salt and table salt are used only when a Mg²⁺ or Na⁺ target is set.
+  function solveSalts(target, source, enabled, V, purity) {
+    const needs = { eps: 'Mg', nacl: 'Na' };
+    const ids = enabled.filter(id => { const s = saltById(id); return s && !s.alkali && (!needs[id] || +target[needs[id]] > 0); });
     const res = {}; for (const s of SALTS) res[s.id] = 0;
     if (!ids.length || !(V > 0)) return res;
     const rows = IONS.filter(k => target[k] !== '' && target[k] != null && !isNaN(+target[k]));
     const w = rows.map(k => 1 / Math.max(+target[k], 10));
-    const Afull = rows.map((k, i) => ids.map(id => (saltById(id).phi[k] || 0) / V * w[i]));
+    const Afull = rows.map((k, i) => ids.map(id => (saltById(id).phi[k] || 0) * pureFrac(purity, id) / V * w[i]));
     const bfull = rows.map((k, i) => ((+target[k]) - (+source[k] || 0)) * w[i]);
     let best = null, bestErr = Infinity;
     for (let mask = 1; mask < (1 << ids.length); mask++) {
@@ -249,5 +269,5 @@
     return out;
   }
 
-  g.Chem = { M, IONS, CHARGE, SALTS, saltById, ACIDS, acidById, pK, carb, acidFrac, totalCarbonate, estimateMalt, profile, residualAlk, solveSalts, volumes, gravity, srmColor, terms, predictPH, beta, doseFor, ibu, strikeTemp, calibrate, KG_LB, L_GAL };
+  g.Chem = { M, IONS, CHARGE, SALTS, saltById, ACIDS, acidById, pK, carb, acidFrac, totalCarbonate, MALT_TABLE, maltBasis, estimateMalt, profile, residualAlk, solveSalts, volumes, gravity, srmColor, terms, predictPH, beta, doseFor, ibu, strikeTemp, calibrate, KG_LB, L_GAL };
 })(typeof window !== 'undefined' ? window : globalThis);

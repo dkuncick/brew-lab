@@ -430,7 +430,7 @@ const ACT = {
     S.batches[b.id] = b; selectBatch(b.id); save('batches/' + b.id); go('recipe');
   },
   open(t) { selectBatch(t.dataset.id); go(defaultView(cur())); },
-  dupBatch(t, b) { const n = structuredClone(b); n.id = uid(); n.name = b.name + ' (copy)'; n.log = []; n.tasting = ''; n.status = 'Planning'; n.date = localDate(); n.created = new Date().toISOString(); S.batches[n.id] = n; selectBatch(n.id); save('batches/' + n.id); render(); toast('Batch copied with an empty notebook'); },
+  dupBatch(t, b) { const n = structuredClone(b); n.id = uid(); n.name = b.name + ' (copy)'; n.log = []; n.ferm.sent = null; n.tasting = ''; n.status = 'Planning'; n.date = localDate(); n.created = new Date().toISOString(); S.batches[n.id] = n; selectBatch(n.id); save('batches/' + n.id); render(); toast('Batch copied with an empty notebook'); },
   delBatch(t, b) {
     if (!confirm(`Delete “${b.name}”? Undo stays available for 10 seconds.`)) return;
     const key = 'batch:' + b.id, path = 'batches/' + b.id;

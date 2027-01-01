@@ -1500,32 +1500,35 @@ V.brewday = {
 const schedT = c => us() ? +(Math.round(toD('temp', c) * 2) / 2).toFixed(1) : +r(c, 1); // to 0.5 °F, as sent to the fridge
 const sameT = (a, c) => Math.abs(a - c) < 0.05;
 // Chart of the schedule: target beer temperature against time. Ramps are to scale. The two holds end on readings, so
-// their length is unknown: they are drawn dashed, at a fixed width, over a break in the time axis.
+// their length is unknown: they are drawn dashed, at a fixed width, over a break in the time axis. The temperature
+// axis fits pitch, hold and rest; the much colder crash sits below a break in that axis.
 function schedChart(x) {
   if (Y.scheduleErrors(x).length) return '';
-  const W = Math.round(Math.max(300, Math.min(680, innerWidth - (innerWidth > 800 ? 340 : 84)))), L = 34, R = 8, top = 24, bot = 190, wide = W > 480;
+  const W = Math.round(Math.max(300, Math.min(680, innerWidth - (innerWidth > 800 ? 340 : 84)))), L = 34, R = 8, top = 24, low = 156, bot = 212, wide = W > 480;
   const h1 = sameT(x.pitchC, x.holdC) ? 0 : +x.rampH, h2 = sameT(x.riseC, 0) ? 0 : +x.restH;
   const hold1 = wide ? 120 : 74, hold2 = wide ? 130 : 86, cr = wide ? 70 : 44, k = h1 + h2 ? (W - L - R - hold1 - hold2 - cr) / (h1 + h2) : 0;
   const xs = [L]; for (const w of [h1 * k, hold1, h2 * k, hold2, cr]) xs.push(xs.at(-1) + w);
-  const P = schedT(x.pitchC), H = schedT(x.holdC), D = schedT(x.restC), K = schedT(x.crashC), u = unitOf('temp'), q = us() ? 10 : 5;
-  const lo = Math.floor(Math.min(P, H, D, K) / q) * q, hi = Math.max(lo + q, Math.ceil(Math.max(P, H, D, K) / q) * q), y = t => bot - (t - lo) / (hi - lo) * (bot - top), f = n => n.toFixed(1);
+  const P = schedT(x.pitchC), H = schedT(x.holdC), D = schedT(x.restC), K = schedT(x.crashC), u = unitOf('temp');
+  const min = Math.min(P, H, D), max = Math.max(P, H, D), q = [1, 2, 5, 10, 20].find(s => (max - min) / s <= 4) || 50;
+  const lo = Math.floor(min / q) * q, hi = Math.max(lo + q, Math.ceil(max / q) * q), cut = K < lo, yK = bot - 12, y = t => low - (t - lo) / (hi - lo) * (low - top), f = n => n.toFixed(1);
   const line = (a, t, b, t2, cls = '') => `<line class="ln ${cls}" x1="${f(a)}" y1="${f(y(t))}" x2="${f(b)}" y2="${f(y(t2))}"/>`;
   const text = (a, b, t, cls = '', anchor = 'middle') => `<text class="${cls}" x="${f(a)}" y="${f(b)}" text-anchor="${anchor}">${t}</text>`;
   const lines = (a, ts) => ts.map((t, i) => text(a, bot + 38 + i * 17, t)).join('');
   const mid = i => (xs[i] + xs[i + 1]) / 2, brk = a => `<path class="bk" d="M${f(a - 5)} ${bot + 6}l5 -12M${f(a + 1)} ${bot + 6}l5 -12"/>`;
+  const ybrk = a => `<path class="gap" d="M${f(a - 7)} 176l14 -6"/><path class="bk" d="M${f(a - 7)} 173l14 -6M${f(a - 7)} 179l14 -6"/>`;
   const ticks = []; for (let t = lo; t <= hi; t += q) ticks.push(t);
   const sg = x.restSG != null ? r(x.restSG, 3) : '', bx = x.restBrix ? `${r(x.restBrix, 1)} °Bx` : '', until = sg || bx ? ['until', sg || bx, sg && bx ? 'or ' + bx : ''] : ['until last', 'third of', 'fermentation'];
   const say = `Target beer temperature: ${P} ${u}, ${h1 ? `to ${H} ${u} over ${r(h1, 0)} h, ` : ''}hold ${until.filter(Boolean).join(' ')}, ${h2 ? `to ${D} ${u} over ${r(h2, 0)} h, ` : ''}hold until 3 equal readings and a diacetyl test, then ${K} ${u}.`;
   return `<figure class="sched"><figcaption>Target beer temperature [${u}] against time</figcaption>
-    <svg viewBox="0 0 ${W} 270" style="max-width:${W}px" role="img" aria-label="${esc(say)}">
+    <svg viewBox="0 0 ${W} 292" style="max-width:${W}px" role="img" aria-label="${esc(say)}">
     ${ticks.map(t => `<line class="gr" x1="${L}" x2="${W - R}" y1="${f(y(t))}" y2="${f(y(t))}"/>${text(L - 6, y(t) + 5, t, '', 'end')}`).join('')}
-    <line class="ax" x1="${L}" x2="${W - R}" y1="${bot}" y2="${bot}"/>${[...new Set(xs.slice(0, 5).map(f))].map(a => `<line class="ax" x1="${a}" x2="${a}" y1="${bot}" y2="${bot + 5}"/>`).join('')}
+    <line class="ax" x1="${L}" x2="${L}" y1="${top}" y2="${bot}"/><line class="ax" x1="${L}" x2="${W - R}" y1="${bot}" y2="${bot}"/>${[...new Set(xs.slice(0, 5).map(f))].map(a => `<line class="ax" x1="${a}" x2="${a}" y1="${bot}" y2="${bot + 5}"/>`).join('')}
     ${h1 ? line(xs[0], P, xs[1], H) + text(mid(0), bot + 20, r(h1, 0) + ' h') : ''}${line(xs[1], H, xs[2], H, 'hd')}${brk(mid(1))}
     ${h2 ? line(xs[2], H, xs[3], D) + text(mid(2), bot + 20, r(h2, 0) + ' h') : ''}${line(xs[3], D, xs[4], D, 'hd')}${brk(mid(3))}
-    ${line(xs[4], D, xs[4], K)}${line(xs[4], K, xs[5], K)}
-    ${h1 ? text(xs[0] + 4, y(P) + (P <= H ? 20 : -9), P, 'v', 'start') : ''}${text(mid(1), y(H) - 9, H, 'v')}${text(mid(3), y(D) - 9, D, 'v')}${text(mid(4), y(K) - 9, K, 'v')}
+    ${cut ? `<line class="ln" x1="${f(xs[4])}" x2="${f(xs[4])}" y1="${f(y(D))}" y2="${yK}"/><line class="ln" x1="${f(xs[4])}" x2="${f(xs[5])}" y1="${yK}" y2="${yK}"/>${ybrk(L)}${ybrk(xs[4])}` : line(xs[4], D, xs[4], K) + line(xs[4], K, xs[5], K)}
+    ${h1 ? text(xs[0] + (P <= H ? 12 : 4), y(P) + (P <= H ? 17 : -9), P, 'v', 'start') : ''}${text(mid(1), y(H) - 9, H, 'v')}${text(mid(3), y(D) - 9, D, 'v')}${text(mid(4) + (cut ? 3 : 0), (cut ? yK : y(K)) - 9, `${K} ${u}`, 'v')}
     ${lines(mid(1), until)}${lines(mid(3), ['until 3 equal', 'readings +', 'diacetyl test'])}${lines(mid(4) - (wide ? 0 : 4), ['cold', 'crash'])}</svg>
-    <p class="soft">Ramps to scale. Dashed: hold that ends on a reading, so its length is not known. Plan only, no live fridge data.</p></figure>`;
+    <p class="soft">Ramps to scale. Dashed: hold that ends on a reading, so its length is not known.${cut ? ' The crash is below a break in the temperature axis.' : ''} Plan only, no live fridge data.</p></figure>`;
 }
 function schedTable(x) {
   const tv = schedT, T = c => `<b class="nw">${tv(c)} ${unitOf('temp')}</b>`, same = sameT, H = h => `${r(h, 0)} h`;

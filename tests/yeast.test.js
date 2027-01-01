@@ -1,10 +1,24 @@
 // Run with: node --test tests/yeast.test.js
 const test = require('node:test');
 const assert = require('node:assert');
+require('../site/app/strains.js');
 require('../site/app/yeast.js');
 const Y = globalThis.Yeast;
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}: got ${a}, expected ${b} ± ${tol}`);
 const V5 = 5 * 3.78541;
+
+test('strain list: unique, sourced, hand-entered values kept', () => {
+  const L = Y.STRAINS, s = id => L.find(x => x.id === id);
+  assert.strictEqual(new Set(L.map(x => x.id)).size, L.length, 'ids unique');
+  assert.strictEqual(L.filter(x => x.lab === 'White Labs').length, 179);
+  assert.strictEqual(L.filter(x => x.lab === 'Wyeast').length, 87);
+  for (const x of L.filter(x => x.lab !== 'Fermentis')) assert.match(x.url, /^https:\/\/(www\.whitelabs\.com\/yeast-single\?id=\d+&type=YEAST|wyeastlab\.com\/product\/[\w-]+\/)$/, x.id);
+  for (const x of L) for (const a of [x.att, x.tempC]) if (a) assert.ok(a.length === 2 && (a[0] === null || a[0] <= a[1]), x.id);
+  assert.deepStrictEqual([s('wlp004').name, s('wlp004').tempC, s('wy1007').tempC, s('wy1728').att], ['White Labs WLP004 Irish Ale', [18.3, 20], [13, 20], [69, 73]]);
+  assert.strictEqual(s('wlp019').tempC, null, 'page without a temperature stays empty');
+  near(Y.temps(s('wlp019'), 'ale', '').ferm, 20, 1e-9, 'no maker range: as without a strain');
+  near(Y.temps(s('wlp059'), 'ale', '').ferm, 22.8, 1e-9, 'single temperature is not exceeded');
+});
 
 test('°P from SG', () => { near(Y.plato(1.060), 14.74, 0.02, 'P(1.060)'); near(Y.plato(1.040), 10.0, 0.05, 'P(1.040)'); });
 

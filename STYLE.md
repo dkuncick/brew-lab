@@ -125,6 +125,7 @@ No hard-coded colors in CSS or inline styles; `tests/style.test.js` enforces thi
 | Undo bar | Toast at bottom center for 10 s, naming the item and amount, with an Undo button. Deletions that reach Google Drive wait for the window to close. |
 | Substitutes | Malt library: a search list for one product, then the closest product of each other maltster in the table below. Under each malt on Recipe: folded `details` in a row of its own (`tr.subrow`), a table of product (link to the maltster's sheet), Δ color, sheet color and extract. On the Shopping list: folded `details` under the item with the closest product of each maltster. |
 | Update note | `.news`: `--hopbg` bar at the top of every page after an update, with the version and one line on what changed. Stays until Close; shown once per version and device. |
+| Damaged record | `.warn` card at the top of All batches and Settings: names each record that cannot be opened and the faulty field, with Download and Remove (undo bar). A page that fails to draw shows “Page not shown” with Export backup and links, never an endless “Loading…”. |
 | Confirm | Only for deleting a whole batch (plus undo). |
 | Table | Numeric columns (values, ranges) right-aligned in both header and cells (`th.n`, `td.n`), tabular figures; text columns left-aligned. Units in the column header in square brackets, e.g. `[mg L⁻¹]`. Wide tables scroll sideways on phones. |
 | Touch targets | 44px minimum height for every control. |

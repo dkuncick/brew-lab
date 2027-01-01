@@ -229,6 +229,22 @@
     return { F, acidMmol: 0, sodaMmol: -F / (1 + carb(target).q), limeMmol: -F / (2 - 2 / 3.5) };
   }
 
+  // ---- Plausibility limits for the mash pH target and the trim ----
+  // App settings. Target: 0.2 on either side of 5.2–5.6, the range for all beers in Palmer & Kaminski, Water (2013), ch. 7.
+  // Reading: 0.3 from the prediction, about the spread of pale base malt samples in the same book (5.49–5.80, ch. 5).
+  const TARGET_PH = [5.0, 5.8], TRIM_MAX_DEV = 0.3;
+  const targetOk = pH => pH >= TARGET_PH[0] && pH <= TARGET_PH[1];
+  // Trim after a mash pH reading. pred: predicted pH at the reading; beta: mEq/pH; acid: entry of ACIDS.
+  // kind: 'target' or 'reading' = outside the limits, no dose; 'none' = on target; 'acid' with ml; 'soda' with g.
+  function trimDose(meas, pred, target, beta, acid) {
+    if (!targetOk(target)) return { kind: 'target' };
+    if (!(Math.abs(meas - pred) <= TRIM_MAX_DEV + 1e-9)) return { kind: 'reading' };
+    const d = meas - target;
+    if (Math.abs(d) < 0.03) return { kind: 'none', d };
+    if (d > 0) return { kind: 'acid', d, ml: beta * d / acidFrac(acid.kind, target) / acid.mmolPerUnit };
+    return { kind: 'soda', d, g: beta * -d / (1 + carb(target).q) * 84.007 / 1000 };
+  }
+
   // ---- Bitterness ----
   // hops: [{alpha %, g, use, min}], volL: post-boil volume [L], sgBoil: boil gravity, boilMin: boil length.
   // Tinseth: IBU = Σ U·α·m·1000/V, U = 1.65·0.000125^(G−1) · (1 − e^(−0.04 t)) / 4.15
@@ -269,5 +285,5 @@
     return out;
   }
 
-  g.Chem = { M, IONS, CHARGE, SALTS, saltById, ACIDS, acidById, pK, carb, acidFrac, totalCarbonate, MALT_TABLE, maltBasis, estimateMalt, profile, residualAlk, solveSalts, volumes, gravity, srmColor, terms, predictPH, beta, doseFor, ibu, strikeTemp, calibrate, KG_LB, L_GAL };
+  g.Chem = { M, IONS, CHARGE, SALTS, saltById, ACIDS, acidById, pK, carb, acidFrac, totalCarbonate, MALT_TABLE, maltBasis, estimateMalt, profile, residualAlk, solveSalts, volumes, gravity, srmColor, terms, predictPH, beta, doseFor, TARGET_PH, TRIM_MAX_DEV, targetOk, trimDose, ibu, strikeTemp, calibrate, KG_LB, L_GAL };
 })(typeof window !== 'undefined' ? window : globalThis);

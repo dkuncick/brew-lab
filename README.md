@@ -26,6 +26,7 @@ site/                 site root, deployed to GitHub Pages
     chem.js           chemistry engine (pure functions, SI units)
     yeast.js          yeast engine (pitch rate, viability, starter growth)
     styles.js         water guidance by style family (ion and mash pH ranges)
+    records.js        structure check of stored, restored and synced records
     safety.js         browser detection for install steps and the data-safety indicator
     app.js            views
     store.js          local-first document store (localStorage)
@@ -38,8 +39,10 @@ tests/
   yeast.test.js       yeast
   brew.test.js        IBU, strike water, calibration, style families
   safety.test.js      browser detection, install steps
+  security.test.js    content security policy, record check, pinned workflow actions
   drive-sync.e2e.js   two-device sync against an in-memory Drive (Playwright; serves site/ itself)
   batch-record.e2e.js brew-day readings, kept equipment values, clean copy (Playwright)
+  safeguards.e2e.js   damaged records, dose limits, content security policy, Disconnect (Playwright)
 .github/workflows/pages.yml   tests on every pull request and push; deploy of site/ to Pages after tests pass on main
 package.json          npm test, npm run e2e
 ```

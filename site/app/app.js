@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.21.0';
+const APP_VERSION = '1.22.0';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.21.0', text: 'Settings: the fridge link (home address, Tailscale address, webhook ID) is stored in Google Drive and comes back after a browser reset. Default values in boxes are now light and italic, entered values bold.' };
+const NEWS = { version: '1.22.0', text: 'Mash pH: no acid dose for a target outside 5.0–5.8 or a reading more than 0.3 from the prediction. Disconnect revokes Google access. Damaged records are skipped and named.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -125,7 +125,7 @@ function upgradeBatch(b) {
 }
 
 // ---------- State ----------
-const S = { eq: structuredClone(DEF_EQ), malts: structuredClone(DEF_MALTS), settings: { units: 'us', ha: { url: '', beerEntity: '', fridgeEntity: '', setpointEntity: '' } }, batches: {}, cur: null, loaded: false };
+const S = { eq: structuredClone(DEF_EQ), malts: structuredClone(DEF_MALTS), settings: { units: 'us', ha: { url: '', beerEntity: '', fridgeEntity: '', setpointEntity: '' } }, batches: {}, damaged: [], cur: null, loaded: false };
 let view = (location.hash || '').slice(1) || 'batches';
 // Installation and data safety (safety.js).
 const ENV = Safety.env(navigator.userAgent, { standalone: matchMedia('(display-mode: standalone)').matches || navigator.standalone === true, maxTouchPoints: navigator.maxTouchPoints });
@@ -172,6 +172,7 @@ function save(path) {
 function flush(path) {
   delete pend[path];
   const data = docFor(path), key = keyOf(path);
+  S.damaged = S.damaged.filter(d => d.key !== key); // replaced by a good record
   if (data) { if (!Store.put(key, JSON.parse(JSON.stringify(data)))) toast('Device storage full. Export a backup and delete old batches.'); }
   else Store.remove(key);
   scheduleSync();
@@ -181,7 +182,7 @@ addEventListener('pagehide', () => { for (const p in pend) { clearTimeout(pend[p
 let syncT = null;
 function scheduleSync(ms = 3000) { clearTimeout(syncT); syncT = setTimeout(() => runSync(false), ms); }
 async function runSync(interactive) {
-  try { await Drive.sync({ interactive, hooks: { csv: notebookCSV, keepConflictCopy } }); }
+  try { await Drive.sync({ interactive, hooks: { csv: notebookCSV, keepConflictCopy, fault: recordFault } }); }
   catch (e) { toast(e.message || 'Sync failed'); }
 }
 function keepConflictCopy(key, data) {
@@ -219,7 +220,7 @@ Store.on(e => {
   if (e.type === 'status') syncLabel();
   if (e.type === 'remote') {
     readAll();
-    for (const n of e.notes || []) toast(n);
+    if (e.notes?.length) toast(e.notes.join('. ') + '.');
     const a = document.activeElement;
     if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && $('#view').contains(a)) deferRender = true; else render();
   }
@@ -242,8 +243,28 @@ document.addEventListener('pointerdown', e => {
   renewAt = Date.now(); runSync(true);
 }, true);
 
+// ---------- Damaged records ----------
+// A record that the app cannot open is skipped and named, on loading, on restore and on sync. The stored copy is
+// left as it is until removed. Returns what is wrong, or null.
+function recordFault(key, doc) {
+  const tmpl = key === 'equipment' ? DEF_EQ : key === 'malts' ? { list: [] } : key === 'settings' ? { units: '', ha: {} } : key.startsWith('batch:') ? newBatch() : null;
+  if (!tmpl) return null;
+  const bad = Records.check(key, doc, tmpl); if (bad) return `field “${bad}”`;
+  if (key.startsWith('batch:')) try { const b = upgradeBatch(structuredClone(doc)); yeastCalc(b); notebookCSV(b); } catch (e) { return 'values cannot be calculated'; }
+  return null;
+}
+const recordName = (key, doc) => key.startsWith('batch:') ? `batch “${typeof doc?.name === 'string' && doc.name ? doc.name : key.slice(6)}”` : { equipment: 'equipment profile', malts: 'malt library', settings: 'settings' }[key] || key;
+function damagedCard() {
+  if (!S.damaged.length || !['batches', 'settings'].includes(view)) return '';
+  return `<section class="warn noprint" id="damaged" role="note" style="margin-bottom:18px"><b>Damaged record${S.damaged.length > 1 ? 's' : ''} skipped</b>
+    ${S.damaged.map(d => `<p>${esc(d.name[0].toUpperCase() + d.name.slice(1))}: ${esc(d.why)}.${d.key.startsWith('batch:') ? '' : ' Default values are in use.'}</p><div class="row"><button data-act="saveDamaged" data-key="${esc(d.key)}">Download</button><button class="ghost" data-act="dropDamaged" data-key="${esc(d.key)}">Remove</button></div>`).join('')}
+    <p class="soft" style="margin-top:8px">All other records are unaffected. Remove also deletes the copy in Google Drive.</p></section>`;
+}
+
 function readAll() {
-  const eq = Store.get('equipment'), ml = Store.get('malts'), st = Store.get('settings');
+  S.damaged = [];
+  const good = k => { const d = Store.get(k); if (d == null) return null; const why = recordFault(k, d); if (why) S.damaged.push({ key: k, name: recordName(k, d), why }); return why ? null : d; };
+  const eq = good('equipment'), ml = good('malts'), st = good('settings');
   S.eq = { ...structuredClone(DEF_EQ), ...(eq || {}) };
   S.malts = Array.isArray(ml?.list) ? ml.list : structuredClone(DEF_MALTS);
   S.malts.forEach(refreshMalt);
@@ -251,7 +272,7 @@ function readAll() {
   if (Array.isArray(ml?.list) && !S.malts.some(m => m.id === 'aromatic-malt')) S.malts.splice(S.malts.findIndex(m => m.id === 'melanoidin-malt') + 1 || S.malts.length, 0, structuredClone(DEF_MALTS.find(m => m.id === 'aromatic-malt')));
   S.settings = { units: 'us', ha: { url: '', beerEntity: '', fridgeEntity: '', setpointEntity: '' }, ...(st || {}) };
   S.batches = {};
-  for (const k of Store.keys()) if (k.startsWith('batch:')) { const b = Store.get(k); if (b) S.batches[b.id] = upgradeBatch(b); }
+  for (const k of Store.keys()) if (k.startsWith('batch:')) { const b = good(k); if (b) S.batches[b.id] = upgradeBatch(b); }
   if (!cur()) S.cur = Object.values(S.batches).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0]?.id || null;
 }
 function load() {
@@ -333,16 +354,16 @@ function calc(b) {
   const ionsT = C.profile(src, salts, v.total, pur), ionsM = C.profile(src, mashS, v.mash, pur);
   const m = { grains: b.grains, V: v.mash, Ca: ionsM.Ca, Mg: ionsM.Mg, alk: src.alk, srcPH: src.pH, sodaMmol: salts.soda * 1000 / 84.007, limeMmol: salts.lime * 1000 / 74.093 };
   const acid = C.acidById(w.acid);
-  const tgt = +w.mashPH || 5.4;
-  const out = { kg, v, grav, src, salts, mashS, spS, ionsT, ionsM, m, acid, tgt, ok: kg > 0 && v.mash > 0 };
+  const tgt = +w.mashPH || 5.4, tgtOk = C.targetOk(tgt);
+  const out = { tgtOk, kg, v, grav, src, salts, mashS, spS, ionsT, ionsM, m, acid, tgt, ok: kg > 0 && v.mash > 0 };
   out.ibu = C.ibu(b.hops || [], v.postCold, kg > 0 ? (grav.pre + grav.og) / 2 : 1.050, +b.boilMin || 0);
   const mash = b.mash || { tempC: 66.7, grainC: 20 };
   out.strikeC = C.strikeTemp(+mash.tempC, +mash.grainC, +eq.thicknessLpkg, +eq.strikeAdjC || 0);
   out.familyId = b.family || Styles.guess(b.style); out.family = Styles.byId(out.familyId);
   if (out.ok) {
-    out.dose = C.doseFor(m, tgt, acid.kind);
+    out.dose = tgtOk ? C.doseFor(m, tgt, acid.kind) : { F: NaN, acidMmol: 0, sodaMmol: 0, limeMmol: 0 }; // no dose for a target outside the limits
     out.recMl = out.dose.acidMmol / acid.mmolPerUnit;
-    out.planMl = w.acidPlan == null || w.acidPlan === '' ? Math.round(out.recMl * 10) / 10 : +w.acidPlan;
+    out.planMl = !tgtOk ? 0 : w.acidPlan == null || w.acidPlan === '' ? Math.round(out.recMl * 10) / 10 : +w.acidPlan;
     out.planMmol = out.planMl * acid.mmolPerUnit;
     out.strikeMl = out.planMl > 0 ? Math.round(out.planMl * 0.75 * 10) / 10 : 0; // share in the strike water; the rest waits for the trim
     const inMash = latest(b, 'strike', 'acid')?.value ?? out.strikeMl;
@@ -367,10 +388,12 @@ function waterDone(b, c) {
   const src = c.src, srcOk = w.source !== 'custom' || ['Ca', 'Mg', 'Na', 'Cl', 'SO4', 'alk'].some(k => +src[k] > 0);
   const target = w.tsrc === 'edited' || !!c.family;
   const salts = w.mode === 'auto' ? target : !!dn.salts || C.SALTS.some(s => +w.manual[s.id] > 0); // solved as soon as there is a target
-  const o = { source: srcOk, target, grist: !!c.ok, salts, acid: !!c.ok && !!c.dose };
+  const o = { source: srcOk, target, grist: !!c.ok, salts, acid: !!c.ok && c.tgtOk };
   o.all = o.source && o.target && o.grist && o.salts && o.acid;
   return o;
 }
+// Shown in place of an acid dose when the target is outside the limits.
+const targetNote = c => `<p class="bad">Target mash pH ${r(c.tgt, 2)} is outside ${C.TARGET_PH.map(x => x.toFixed(1)).join('–')}: no acid dose is calculated. Check the entry under Adjust targets on <a href="#water">Water</a>.</p>`;
 const readings = (b, stage, qty) => b.log.filter(e => e.stage === stage && e.qty === qty && e.value !== '' && e.value != null).sort((a, c) => (a.t || '').localeCompare(c.t || '')); // oldest first
 const latest = (b, stage, qty) => readings(b, stage, qty).at(-1);
 
@@ -428,8 +451,17 @@ function keepFolds(root, draw) { const was = new Set(openFolds(root).filter(([d]
 let drawn = null; // view on screen
 // Phone: the tab bar scrolls sideways; the current tab is brought to its middle.
 function showTab() { const n = $('#nav'), a = $('#nav a.on'); if (!a || n.scrollWidth <= n.clientWidth) return; const x = a.getBoundingClientRect(), y = n.getBoundingClientRect(); n.scrollLeft += x.left - y.left - (y.width - x.width) / 2; }
+// A page that cannot be drawn says so; the other pages stay usable.
 function render() {
   if (!S.loaded) return;
+  try { draw(); }
+  catch (e) {
+    console.error(e); drawn = null;
+    const b = BATCH_VIEWS.includes(view) ? cur() : null;
+    $('#view').innerHTML = `<section class="card" id="pageError"><h1>Page not shown</h1><p>${b ? `The record of “${esc(b.name)}” contains a value this page cannot show.` : 'A stored record contains a value this page cannot show.'} Nothing was changed or deleted.</p><p class="soft">${esc(e.message)}</p><div class="row"><button data-act="exportAll">Export backup</button></div><p><a href="#batches">All batches</a> · <a href="#settings">Settings</a></p></section>`;
+  }
+}
+function draw() {
   if (!V[view]) view = 'batches';
   const b = cur();
   if (BATCH_VIEWS.includes(view) && !b) view = 'batches';
@@ -438,8 +470,8 @@ function render() {
   $('#curb').innerHTML = b ? `<span>Current batch</span><b>${esc(b.name)}</b><span>${esc(b.status)} · ${esc(b.date)}</span>` : '<span>No batch selected</span>';
   welcome();
   const nx = PLAN_NEXT[view];
-  const draw = () => { $('#view').innerHTML = riskBanner() + V[view].html() + (nx && b ? `<div class="row nextrow noprint"><button class="pri" onclick="location.hash='${nx[0]}'">Next: ${nx[1]} →</button></div>` : ''); };
-  if (drawn === view) keepFolds($('#view'), draw); else { draw(); showTab(); }
+  const put = () => { $('#view').innerHTML = riskBanner() + damagedCard() + V[view].html() + (nx && b ? `<div class="row nextrow noprint"><button class="pri" data-act="next" data-v="${nx[0]}">Next: ${nx[1]} →</button></div>` : ''); };
+  if (drawn === view) keepFolds($('#view'), put); else { put(); showTab(); }
   drawn = view;
   if (newsDue()) $('#view').prepend(newsNote());
   syncLabel(); const ib = $('#install'); if (ib) ib.hidden = ENV.standalone;
@@ -457,6 +489,7 @@ document.addEventListener('click', e => {
   ACT[a]?.(t, b);
 });
 const ACT = {
+  next(t) { location.hash = t.dataset.v; },
   newBatch() { const b = newBatch(); S.batches[b.id] = b; selectBatch(b.id); save('batches/' + b.id); go('recipe'); },
   example() {
     const b = newBatch('Altbier (example)'); b.style = 'Altbier';
@@ -577,7 +610,7 @@ const ACT = {
   async copyUrl() { try { await navigator.clipboard.writeText(APP_URL); toast('App address copied'); } catch (e) { toast(APP_URL); } },
   async connect() {
     try {
-      await Drive.sync({ interactive: true, hooks: { csv: notebookCSV, keepConflictCopy } });
+      await Drive.sync({ interactive: true, hooks: { csv: notebookCSV, keepConflictCopy, fault: recordFault } });
       if (Drive.status.state === 'ok') {
         // Drive search can lag behind recent uploads: look again shortly after connecting.
         setTimeout(() => runSync(false), 30000); setTimeout(() => runSync(false), 120000);
@@ -588,7 +621,18 @@ const ACT = {
     render();
   },
   syncNow() { runSync(true); },
-  disconnect() { Drive.signOut(); syncLabel({ state: 'off', msg: 'Not connected to Drive' }); render(); toast('Disconnected. Data remains on this device and in Drive.'); },
+  async disconnect(t) {
+    t.disabled = true;
+    const revoked = await Drive.signOut();
+    syncLabel(); render();
+    toast(revoked ? 'Disconnected, and Google access revoked for all devices. Data remains on this device and in Drive.'
+      : 'Disconnected on this device. Google access was not revoked: it can be removed in the Google Account under Third-party connections (link in Settings).');
+  },
+  saveDamaged(t) { download(`brew-lab damaged ${t.dataset.key.replace(':', ' ')}.json`, JSON.stringify(Store.get(t.dataset.key), null, 2), 'application/json'); },
+  dropDamaged(t) {
+    const key = t.dataset.key, old = Store.get(key), name = recordName(key, old), m = Store.remove(key, UNDO_MS + 2000); readAll(); render(); setTimeout(() => scheduleSync(0), UNDO_MS + 2500);
+    toast(`Removed the damaged ${name}`, () => { Store.restore(key, old, m); readAll(); render(); scheduleSync(); });
+  },
   exportAll() {
     const all = { app: 'brew-lab', exported: new Date().toISOString(), docs: {} };
     for (const k of Store.keys()) if (k !== 'fridge') all.docs[k] = Store.get(k); // the fridge link is a secret
@@ -806,7 +850,7 @@ V.water = {
     ${step(2, 'Targets from the style', `<div id="styleOut"></div>
       <details style="margin-top:12px"><summary>Adjust targets (optional)</summary>
         <p class="soft" style="margin-top:10px">Raise SO₄²⁻ for a drier, firmer bitterness; raise Cl⁻ for a fuller, rounder malt character; keep both inside the ranges above. Mg²⁺ and Na⁺: blank by default, which adds no Epsom salt or table salt; a value allows them. Mash pH: 5.4 by default; keep inside 5.2–5.6. Edited targets are kept for this batch.</p>
-        <div class="fields" style="margin-top:10px"><label>Target mash pH${inp('b.water.mashPH', 'num', { step: '0.01', d: 2 })}</label></div>
+        <div class="fields" style="margin-top:10px"><label>Target mash pH${inp('b.water.mashPH', 'num', { step: '0.01', d: 2 })}</label></div><p class="soft" style="margin-top:6px">Target mash pH sets the acid dose; default 5.4, accepted ${C.TARGET_PH.map(x => x.toFixed(1)).join('–')}.</p>
         <div class="fields" style="margin-top:12px">${C.IONS.map(k => fld(IONLAB[k], 'b.water.target.' + k, 'num', { u: 'mg/L', d: 0 })).join('')}</div>
         <div class="row" style="margin-top:12px"><button class="ghost" data-act="useStyle">Reset to style</button></div>
       </details>`)}
@@ -877,13 +921,14 @@ V.water = {
       const lo = 5.0, hi = 6.0, pos = x => Math.max(0, Math.min(100, (x - lo) / (hi - lo) * 100));
       const meas = latest(b, 'mash15', 'pH'), fr = c.family?.r.pH;
       let h = `<div class="bar"></div>` + (fr ? `<div class="phband" style="left:${pos(fr[0])}%;width:${pos(fr[1]) - pos(fr[0])}%" title="Style range"></div>` : '') + [5.0, 5.2, 5.4, 5.6, 5.8, 6.0].map(x => `<span class="tk" style="left:${pos(x)}%">${x.toFixed(1)}</span>`).join('');
-      h += `<span class="mk up" style="left:${pos(c.tgt)}%">Target ${r(c.tgt, 2)}<i style="background:var(--hop)"></i></span>`;
+      if (c.tgtOk) h += `<span class="mk up" style="left:${pos(c.tgt)}%">Target ${r(c.tgt, 2)}<i style="background:var(--hop)"></i></span>`;
       if (Math.abs(c.pH0 - c.pHp) > 0.005) { const close = Math.abs(c.pH0 - c.tgt) < 0.28; h += `<span class="mk up" style="left:${pos(c.pH0)}%;opacity:.6${close ? ';top:-14px' : ''}">No acid ${r(c.pH0, 2)}<i${close ? ' style="height:46px"' : ''}></i></span>`; }
       g.innerHTML = h;
       const k = (lab, v, cls = '') => `<div class="kpi"><b class="num ${cls}">${v}</b><span>${lab}</span></div>`;
-      $('#ph-sum').innerHTML = k('With salts, no acid', r(c.pH0, 2)) + k(`With ${r(c.planMl, 1)} mL acid`, r(c.pHp, 2), Math.abs(c.pHp - c.tgt) < 0.05 ? 'good' : 'bad') + k('Measured (latest)', meas ? r(meas.value, 2) : '–') + k('Residual alkalinity', `${r(c.RA * 50.04, 0)} ppm`);
+      $('#ph-sum').innerHTML = k('With salts, no acid', r(c.pH0, 2)) + (!c.tgtOk ? '' : k(`With ${r(c.planMl, 1)} mL acid`, r(c.pHp, 2), Math.abs(c.pHp - c.tgt) < 0.05 ? 'good' : 'bad')) + k('Measured (latest)', meas ? r(meas.value, 2) : '–') + k('Residual alkalinity', `${r(c.RA * 50.04, 0)} ppm`);
       const ao = $('#acidOut'), spNote = w.source === 'custom' ? 'Sparge: source water with alkalinity needs acid to pH ≤ 6.0 before heating (dose by titration).' : `Sparge: ${w.source === 'di' ? 'DI' : 'RO'} water has no alkalinity, so the sparge needs no acid.`;
-      if (c.dose.acidMmol > 0) {
+      if (!c.tgtOk) ao.innerHTML = targetNote(c);
+      else if (c.dose.acidMmol > 0) {
         const now = c.strikeMl;
         ao.innerHTML = `<div class="call"><span class="soft">${esc(c.acid.name)} to reach pH ${r(c.tgt, 2)}</span><div class="big num">${r(c.recMl, 1)} mL</div><span class="soft">${r(c.dose.acidMmol, 1)} mmol</span></div>
           <p style="margin-top:10px">${r(now, 1)} mL in the strike water (75 %), ${r(c.planMl - now, 1)} mL held back for the trim at 10 to 15 min. Undershooting is easier to correct than overshooting.</p>
@@ -1363,7 +1408,7 @@ V.sheet = {
     const salts = which => C.SALTS.filter(sl => (which === 'mash' ? c.mashS : c.spS)[sl.id] > 0).map(sl => `${esc(sl.name)} ${r((which === 'mash' ? c.mashS : c.spS)[sl.id], 1)} g`).join(', ') || 'none';
     const kv = (a, v) => `<tr><td>${a}</td><td class="num">${v}</td></tr>`;
     return `<div class="head"><div><h1>Brew sheet</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · ${b.style ? esc(b.style) + ' · ' : ''}brew date ${esc(b.date)} · plan values only</p></div><div class="row noprint"><button data-act="printShop">Print</button></div></div>
-    ${!c.ok ? '<div class="warn">No grain bill yet.</div>' : ''}
+    ${!c.ok ? '<div class="warn">No grain bill yet.</div>' : c.tgtOk ? '' : `<div class="warn">${targetNote(c)}</div>`}
     <div class="grid sheet">
       <section class="card"><h2>Targets</h2><table class="pm"><tbody>
         ${kv('Original gravity', c.ok ? r(c.grav.og, 3) : '–')}${kv('Pre-boil gravity', c.ok ? r(c.grav.pre, 3) : '–')}${kv('Pre-boil volume (hot)', fmtU('vol', c.v.preHot))}${kv('Post-boil volume (hot)', fmtU('vol', c.v.postHot))}${kv('Into fermenter', fmtU('vol', +b.batchL))}
@@ -1410,18 +1455,20 @@ function bdSteps(b) {
   const ph = latest(b, 'mash15', 'pH')?.value, ph1 = readings(b, 'mash15', 'pH')[0]?.value;
   const again = b.log.some(e => e.id === bdId('mash15', 'pH', '-trim')) || (c.ok && ph1 > 3 && ph1 < 8 && Math.abs(ph1 - c.tgt) >= 0.03);
   let trim = '';
-  if (c.ok && ph > 3 && ph < 8) {
-    const d = ph - c.tgt;
-    if (Math.abs(d) < 0.03) trim = `<div class="call"><div class="big">On target</div><span class="soft">No addition.</span></div>`;
-    else if (d > 0) { const n = c.beta * d / c.fa, ml = n / c.acid.mmolPerUnit; trim = `<div class="call"><span class="soft">Trim: add</span><div class="big num">${r(ml, 1)} mL</div><span class="soft">${esc(c.acid.name)}. Stir, wait 5 min, re-measure. β = ${r(c.beta, 0)} mEq/pH.</span></div>`; }
-    else { const gr = c.beta * -d / (1 + C.carb(c.tgt).q) * 84.007 / 1000; trim = `<div class="call"><span class="soft">${r(-d, 2)} below target. Optional:</span><div class="big num">${r(gr, 1)} g</div><span class="soft">baking soda. Stir, wait 5 min, re-measure.</span></div>`; }
+  if (c.ok && !c.tgtOk) trim = targetNote(c);
+  else if (c.ok && ph > 0) {
+    const x = C.trimDose(+ph, c.pHs, c.tgt, c.beta, c.acid), held = c.planMl - now;
+    if (x.kind === 'none') trim = `<div class="call"><div class="big">On target</div><span class="soft">No addition.</span></div>`;
+    else if (x.kind === 'acid') trim = `<div class="call"><span class="soft">Trim: add</span><div class="big num">${r(x.ml, 1)} mL</div><span class="soft">${esc(c.acid.name)}. Stir, wait 5 min, re-measure. β = ${r(c.beta, 0)} mEq/pH.</span></div>`;
+    else if (x.kind === 'soda') trim = `<div class="call"><span class="soft">${r(-x.d, 2)} below target. Optional:</span><div class="big num">${r(x.g, 1)} g</div><span class="soft">baking soda. Stir, wait 5 min, re-measure.</span></div>`;
+    else trim = `<div class="warn"><b>Check the reading</b><p>pH ${r(+ph, 2)} is more than ${C.TRIM_MAX_DEV} from the predicted ${r(c.pHs, 2)}, so no dose is calculated. Check the meter calibration and the logged acid, then repeat the reading.</p>${ph > c.tgt && held > 0.05 && !(latest(b, 'mash15', 'acid')?.value > 0) ? `<p>If the repeat agrees: add the ${r(held, 1)} mL held back, stir, wait 5 min, re-measure.</p>` : ''}</div>`;
   }
   const ev = boilEvents(b), wp = b.hops.filter(h => h.use === 'Whirlpool'), fw = b.hops.filter(h => h.use === 'First wort');
   const hopRow = h => `<li><label class="chk"><input type="checkbox" data-act="hopIn" data-key="${esc('hop:' + (h.gid || b.hops.indexOf(h)))}" ${b.brewday.hopsIn['hop:' + (h.gid || b.hops.indexOf(h))] ? 'checked' : ''}><span><b>${r(h.g, 0)} g ${esc(h.name || 'hops')}</b> <span class="soft">${hopWhen(h, bm)}</span></span></label></li>`;
   const pitchT = pitchTarget(b, k), xs = b.extras.filter(x => x.name);
   return [
     { id: 'water', title: 'Measure water', body: `<p>Water (${waterName(b)}): <b>${fmtU('vol', c.v.total)}</b> in total.</p><p>Mash: <b>${fmtU('vol', c.v.mash)}</b>. Sparge: <b>${fmtU('vol', c.v.sparge)}</b>.</p>`, inputs: bdIn(b, 'water', 'tds', 'Water TDS', { ph: '0–10' }) },
-    { id: 'strike', title: 'Heat strike water, add salts and acid', body: `<p>Heat <b>${fmtU('vol', c.v.mash)}</b> to <b>${c.ok ? fmtU('temp', c.strikeC, 0) : '–'}</b> (mash ${fmtU('temp', +b.mash.tempC, 0)}, grain ${fmtU('temp', +b.mash.grainC, 0)}).</p><h3>Mash salts</h3>${saltList('mash')}${now ? `<h3>Acid</h3><p><b>${r(now, 1)} mL</b> ${esc(c.acid.name)} (75 % of ${r(c.planMl, 1)} mL; ${r(c.planMl - now, 1)} mL held back).</p><div class="row"><button data-act="bdAcid" data-ml="${now}">Log ${r(now, 1)} mL added</button></div>` : ''}`,
+    { id: 'strike', title: 'Heat strike water, add salts and acid', body: `<p>Heat <b>${fmtU('vol', c.v.mash)}</b> to <b>${c.ok ? fmtU('temp', c.strikeC, 0) : '–'}</b> (mash ${fmtU('temp', +b.mash.tempC, 0)}, grain ${fmtU('temp', +b.mash.grainC, 0)}).</p><h3>Mash salts</h3>${saltList('mash')}${now ? `<h3>Acid</h3><p><b>${r(now, 1)} mL</b> ${esc(c.acid.name)} (75 % of ${r(c.planMl, 1)} mL; ${r(c.planMl - now, 1)} mL held back).</p><div class="row"><button data-act="bdAcid" data-ml="${now}">Log ${r(now, 1)} mL added</button></div>` : c.ok && !c.tgtOk ? targetNote(c) : ''}`,
       inputs: bdIn(b, 'strike', 'temp', 'Strike water temperature') + bdIn(b, 'strike', 'acid', 'Acid added', { note: c.acid.name }) },
     { id: 'mashin', title: 'Mash in', body: `<p>Add <b>${fmtU('mass', c.kg)}</b> grain to the strike water while stirring; break up dough balls. Check the temperature after 5 min; target <b>${fmtU('temp', +b.mash.tempC, 0)}</b>. Close the lid.</p>${timer('mash', +b.mash.min || 60, 'Mash')}`, inputs: bdIn(b, 'mashin', 'temp', 'Mash temperature') },
     { id: 'mashph', title: 'Mash pH at 10–15 min', body: `<p>Take a sample, cool it to room temperature (${rangeT([20, 25])}), and read pH. Target <b>${r(c.tgt, 2)}</b>${c.ok ? `, predicted ${r(c.pHs, 2)} with ${r(c.inMashMl, 1)} mL acid in the strike water` : ''}.</p>${trim}`, inputs: bdIn(b, 'mash15', 'pH', 'Mash pH (cooled sample)') + bdIn(b, 'mash15', 'acid', 'Trim acid added (total)', { tag: '-trim', note: c.acid.name + ' (trim)' }) + (again ? bdIn(b, 'mash15', 'pH', 'Mash pH after the trim', { tag: '-trim', note: 'After the trim' }) : '') },
@@ -1669,7 +1716,7 @@ function dataCard() {
     <p class="soft">${esc(lv.detail)}${linked && st.last ? ` Last sync ${esc(new Date(st.last).toLocaleString())}.` : ''}${linked && Store.getLocal('account', null)?.emailAddress ? ` Google account: ${esc(Store.getLocal('account').emailAddress)}.` : ''}</p>
     ${!id ? '<p>Drive sync is not configured in this build (googleClientId in config.js).</p>' : ''}
     <div class="row">${btn ? `<button class="pri" data-act="connect">${btn}</button>` : linked ? '<button data-act="syncNow">Sync now</button>' : ''}${linked ? '<button class="ghost" data-act="disconnect">Disconnect</button>' : ''}</div>
-    <p class="soft" style="margin-top:10px">Drive copy: plain JSON and CSV files in the Brew lab folder; the app can see only files it created.</p>
+    <p class="soft" style="margin-top:10px">Drive copy: plain JSON and CSV files in the Brew lab folder; the app can see only files it created. Disconnect also revokes Google access, for all devices; it can be checked in the Google Account under <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener">Third-party connections</a>.</p>
     ${ENV.standalone ? '' : `<details id="installSteps"><summary>Install steps for this browser</summary>
       <ol class="steps">${Safety.installSteps(ENV).map(x => `<li>${esc(x)}</li>`).join('')}</ol>
       <div class="row" style="margin-top:8px"><button data-act="copyUrl">Copy app address</button><span class="soft num">${esc(APP_URL)}</span></div></details>`}
@@ -1755,11 +1802,12 @@ document.addEventListener('change', async e => {
   const f = e.target.files?.[0]; if (!f) return;
   try {
     const all = JSON.parse(await f.text());
-    if (all?.app !== 'brew-lab' || typeof all.docs !== 'object') throw new Error('bad');
-    let n = 0;
-    for (const [k, v] of Object.entries(all.docs)) if (/^(equipment|malts|settings|batch:[\w-]+)$/.test(k) && v && typeof v === 'object') { Store.put(k, v); n++; }
-    readAll(); render(); scheduleSync(500); toast(`Restored ${n} document${n === 1 ? '' : 's'}`);
-  } catch (err) { toast('Not a Brew lab backup file.'); }
+    if (all?.app !== 'brew-lab' || !all.docs || typeof all.docs !== 'object' || Array.isArray(all.docs)) throw new Error('bad');
+    let n = 0; const bad = [];
+    for (const [k, v] of Object.entries(all.docs)) if (/^(equipment|malts|settings|batch:[\w-]+)$/.test(k)) { if (recordFault(k, v)) bad.push(recordName(k, v)); else { Store.put(k, v); n++; } }
+    readAll(); render(); scheduleSync(500);
+    toast(`Restored ${n} document${n === 1 ? '' : 's'}.${bad.length ? ` Damaged and skipped: ${bad.join(', ')}.` : ''}`);
+  } catch (err) { toast('Not restored: the file is damaged or is not a Brew lab backup. Nothing was changed.'); }
   e.target.value = '';
 });
 
@@ -2000,6 +2048,7 @@ const ASSUMPTIONS = [
   `Fermentation schedule: pitch to fermentation temperature over 24 h (18–36 h), then a diacetyl rest 5 °F warmer (4–10 °F) reached over 48 h (1–2 days), starting in the last third of fermentation (last third to quarter); the ranges are from p. 97,${cite('whiteZ')} the values within them are app settings. The rest gravity leaves one third of the expected drop, from the measured original gravity where there is one and the middle of the maker’s attenuation range; it stays empty without a listed attenuation or below an original gravity of 1.020, taken as an unfinished grain bill (app setting). Cold crash at 35 °F is an app setting. The refractometer reading is an entry only: it has no default, because no conversion for fermenting beer has been checked against its source.`,
   `Ion ranges per style family are Brew lab defaults: working values, not a published table.`,
   `Malt substitutes match by malt type and sheet color, the middle of the printed range. The band of ±20 %, at least ±1 °L, is an app setting. Color and extract are the maltsters’ own figures, linked per product in the Malt library; flavor is not compared, and extract is for information because makers differ in grind and basis.`,
+  `Limits against entry errors are app settings. Target mash pH: 5.0–5.8, which is 0.2 on either side of the range 5.2–5.6 (ch. 7).${cite('palmerWater')} Trim: no dose when the reading is more than 0.3 from the prediction, about the spread of pale base malt samples (5.49–5.80, ch. 5).${cite('palmerWater')}`,
   `Color and extract potential of the default malts, the default Equipment values and the split of the planned acid dose between strike water and trim are working values without a cited source.`,
 ];
 

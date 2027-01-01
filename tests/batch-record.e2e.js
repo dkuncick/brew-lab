@@ -117,6 +117,8 @@ const srv = http.createServer((q, s) => {
     const len = await p.$$eval('.sched .ln:not(.hd)', l => l.slice(0, 2).map(x => x.x2.baseVal.value - x.x1.baseVal.value)); assert.ok(Math.abs(len[1] / len[0] - 48 / 36) < 0.01, 'ramps to scale');
     assert.ok(await p.$eval('.sched svg', s => { const a = s.getBoundingClientRect(); return [...s.querySelectorAll('text')].every(x => { const q = x.getBoundingClientRect(); return q.left >= a.left - 1 && q.right <= a.right + 1 && q.bottom <= a.bottom + 1; }); }), v + ' chart: labels inside');
   }
+  for (const v of ['yeast', 'ferment']) { await go(v); assert.ok(await p.locator('button:text-is("Send to fridge")').isDisabled()); assert.strictEqual(await txt('a:text-is("Set up fridge link")'), 'Set up fridge link'); }
+  await p.click('a:text-is("Set up fridge link")'); await p.waitForTimeout(60); assert.match(await txt('#view'), /Needs, set up once:[\s\S]*Home Assistant phone app/);
   await p.evaluate(() => { Store.put('fridge', { home: 'http://fridge.test', away: '', id: 'test-webhook-0123456789' }); window.opened = []; HTMLAnchorElement.prototype.click = function () { window.opened.push(this.href); }; });
   for (const v of ['yeast', 'ferment', 'brewday']) {
     await go(v); if (v === 'brewday') await step('Pitch yeast');

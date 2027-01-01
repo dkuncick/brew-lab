@@ -12,7 +12,7 @@ const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(
 const GAL = 3.78541, LB = 2.20462;
 const APP_VERSION = '1.23.0';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.23.0', text: 'Fermentation schedule: a chart of target beer temperature against time, on Yeast and Fermentation. Send to fridge now asks before it replaces the numbers.' };
+const NEWS = { version: '1.23.0', text: 'Fermentation schedule: a chart of target beer temperature against time, on Yeast and Fermentation. Send to fridge now asks before it replaces the numbers; Settings lists what the fridge link needs.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -1555,10 +1555,11 @@ function moveOldFridgeLink() {
 }
 const sentKey = x => new URLSearchParams(Y.fridgeParams(x)).toString();
 function sendRow(b, x) {
+  if (!fridgeLink()) return '<div class="row" style="margin-top:12px"><button disabled>Send to fridge</button><a href="#settings">Set up fridge link</a></div>';
   const at = b.ferm.sent?.at ? fmtDT(new Date(b.ferm.sent.at)) : '';
   const note = !at ? '' : b.ferm.sent.key === sentKey(x) ? `Last sent ${at}.` : `Changed since the last send on ${at}.`;
-  return `<div class="row" style="margin-top:12px">${fridgeLink() ? '<button data-act="sendFridge">Send to fridge</button>' : '<span class="soft">Send to fridge: no fridge link yet. <a href="#settings">Set up in Settings</a></span>'}${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>
-    ${fridgeLink() ? '<p class="soft" style="margin-top:8px">Fills the number boxes in Home Assistant. The stage stays as it is and is picked there. A phone notification lists what arrived. Uses the ' + FRIDGE_AT[fridgeLink().at] + ' (<a href="#settings">Settings</a>).</p>' : ''}`;
+  return `<div class="row" style="margin-top:12px"><button data-act="sendFridge">Send to fridge</button>${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>
+    <p class="soft" style="margin-top:8px">Fills the number boxes in Home Assistant. The stage stays as it is and is picked there. A phone notification lists what arrived. Uses the ${FRIDGE_AT[fridgeLink().at]} (<a href="#settings">Settings</a>).</p>`;
 }
 // A plain link opened in a new tab: a page served over https may open an http address, but not fetch from it.
 // "sent" lets Home Assistant ignore an old link when the browser reloads the tab later.
@@ -1820,6 +1821,8 @@ V.settings = {
           const d = Store.get('fridge') || {}, l = fridgeLink();
           const addr = (k, label, ph) => `<label class="wide">${label}<input type="text" inputmode="url" id="ha-${k}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(d[k] || '')}" placeholder="${ph}"></label>`;
           return `<p>Lets Send to fridge load the fermentation schedule into Home Assistant. ${l ? '<b class="good">Set up.</b>' : 'Not set up.'}</p>
+        <p class="soft">Optional; the rest of the app works without it. Needs, set up once:</p>
+        <ul class="soft"><li>Home Assistant, controlling the fermentation fridge</li><li>Number boxes (helpers) in Home Assistant for the schedule values</li><li>A receiving automation with a webhook, which fills the boxes</li><li>The Home Assistant phone app, for the notification that lists what arrived</li></ul>
         <div class="fields">${addr('home', 'Home address (on the home network)', 'http://192.168.…')}${addr('away', 'Tailscale address (home and away, needs Tailscale on the device)', 'http://100.…')}
         <label class="wide">Webhook ID (from the receiving automation)<input type="text" id="haHook" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(d.id || '')}"></label></div>
         <div class="row" style="margin-top:10px"><button data-act="saveFridge">Save link</button>${d.id ? '<button class="ghost" data-act="clearFridge">Remove link</button>' : ''}</div>

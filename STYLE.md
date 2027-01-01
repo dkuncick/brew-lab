@@ -117,6 +117,7 @@ No hard-coded colors in CSS or inline styles; `tests/style.test.js` enforces thi
 | Next bar | Sticky, under the subtitle. `--warnbg` while incomplete with "Next: ‹item›. Then: ‹items›."; `--hopbg` with "✓ … complete." when done. A prerequisite on another page reads "First: set ‹item› on ‹page›." plus a link. |
 | Primary button | Cream (`button.pri`): only the page's one main action (Record, Connect Google Drive, New batch, timer Start, Pitched now) plus the Next button. |
 | Secondary button | Outlined: every other action. |
+| Disabled button | Faded to 45 %, with a link beside it to what is missing (e.g. Send to fridge without a fridge link: “Set up fridge link”). |
 | Toggle | Outlined; selected state `button.sel` (green outline) with `aria-pressed`. Never cream. |
 | Link vs button | A link navigates to another page or site. A button performs an action. The Next button is the one navigation button. |
 | Search list | For lists too long for a select (yeast strains, malt products): a text field with the result list under it. The list opens on focus with every entry, narrows while typing, and ignores accents and word order. Rows are 44px or taller: name, then key values in Small `--soft`. The manual-entry choice stays first. |

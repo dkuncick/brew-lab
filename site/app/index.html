@@ -54,13 +54,13 @@ p.status{display:flex;align-items:center;gap:8px;font-size:var(--fs-body);margin
 .shop ul{list-style:none;margin:0;padding:0}
 ol.steps{margin:10px 0 0;padding-left:22px}ol.steps li{padding:4px 0}
 a.btnlink{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-weight:600;text-decoration:none;margin-top:8px}
-.shop li label{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:center;flex-direction:row;color:var(--ink);font-size:var(--fs-body);padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.shop li label{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:center;flex-direction:row;color:var(--ink);font-size:var(--fs-body);padding:8px 0;cursor:pointer}
 .shop li input{width:20px;min-height:20px;height:20px;margin:0}
 .shop li b{font-weight:600;display:block}.shop li .soft{font-size:var(--fs-small)}
 .shop li .amt{font-weight:600;white-space:nowrap}
 .shop li.got b,.shop li.got .amt{text-decoration:line-through;color:var(--soft)}
 .grow>td{border-bottom:0}.subrow>td{padding-top:0;padding-bottom:0}.subrow details{margin-top:0}.subrow summary{font-size:var(--fs-small);color:var(--soft)}
-.shop li .subs{display:block;font-size:var(--fs-small)}
+.shop li{border-bottom:1px solid var(--line)}.shop li details{margin:0 0 8px 34px}.shop li summary{font-size:var(--fs-small);color:var(--soft)}.shop li.got details{display:none}
 input.subs{min-width:180px}
 .pills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
 .pills button{min-width:44px;min-height:44px;padding:0;border-radius:22px;font-variant-numeric:tabular-nums}
@@ -215,6 +215,9 @@ ol.refs,ol.assume{padding-left:1.6em;margin:0}ol.refs li,ol.assume li{margin:6px
 .chops,.hops.compact tr{grid-template-columns:minmax(0,1fr) 86px 96px 44px}
 .hops.compact tr{grid-template-areas:"name amt time x" "alpha use ibu ibu"}
 .hops.compact td:nth-child(1){grid-area:name}.hops.compact td:nth-child(2){grid-area:alpha}.hops.compact td:nth-child(3){grid-area:amt}.hops.compact td:nth-child(4){grid-area:use}.hops.compact td:nth-child(5){grid-area:time}.hops.compact td:nth-child(6){grid-area:ibu;text-align:end;white-space:nowrap}.hops.compact td:nth-child(7){grid-area:x}
+.grains.compact tr.grow{grid-template-columns:minmax(0,1fr) auto auto 44px;grid-template-areas:"malt malt malt x" "amt pct color color";padding-bottom:0;border-bottom:0}.grains.compact tr.subrow{display:block;padding:0}
+.grains.compact .grow>td:nth-child(1){grid-area:malt}.grains.compact .grow>td:nth-child(2){grid-area:amt}.grains.compact .grow>td:nth-child(3){grid-area:pct}.grains.compact .grow>td:nth-child(4){grid-area:color}.grains.compact .grow>td:nth-child(5){grid-area:x}
+.grains.compact .subrow table tr{display:table-row}.grains.compact .subrow thead{display:table-header-group}.grains.compact .subrow table td{display:table-cell;padding:4px 6px;border-bottom:1px solid var(--line)}.grains.compact .subrow table td.n{text-align:right}
 .cst,.st.compact tr{grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 44px}
 .st.compact tr{grid-template-areas:"n vol sg x" "n air air air" "n dme inoc ." "n cells cells ."}
 .st.compact td:nth-child(1){grid-area:n;font-weight:700;align-self:start;padding-top:12px}.st.compact td:nth-child(2){grid-area:vol}.st.compact td:nth-child(3){grid-area:sg}.st.compact td:nth-child(4){grid-area:air}.st.compact td:nth-child(5){grid-area:dme}.st.compact td:nth-child(6){grid-area:inoc}.st.compact td:nth-child(7){grid-area:cells}.st.compact td:nth-child(8){grid-area:x}

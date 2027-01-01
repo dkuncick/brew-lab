@@ -114,14 +114,14 @@ No hard-coded colors in CSS or inline styles; `tests/style.test.js` enforces thi
 | Result tile | `--bg` background, 10px radius; value in Number size, caption in Small `--soft`. A card's key results sit in one row of 2 to 3 tiles under its heading (Grain bill: OG, color, grain weight; Hops: IBU, BU:GU). Cards that summarize many values (Brew-day numbers) use a tile grid. |
 | List rows | Editable lists (grain bill, hops, starter steps) use compact rows: a table on desktop; on phones a 2 to 4 line grid per item with a small column header, read-only values captioned inline, and the × at the end of the first line. |
 | Next bar | Sticky, under the subtitle. `--warnbg` while incomplete with "Next: ‹item›. Then: ‹items›."; `--hopbg` with "✓ … complete." when done. A prerequisite on another page reads "First: set ‹item› on ‹page›." plus a link. |
-| Primary button | Cream (`button.pri`): only the page's one main action (Solve salts, Record, Connect Google Drive, New batch, timer Start, Pitched now) plus the Next button. |
+| Primary button | Cream (`button.pri`): only the page's one main action (Record, Connect Google Drive, New batch, timer Start, Pitched now) plus the Next button. |
 | Secondary button | Outlined: every other action. |
 | Toggle | Outlined; selected state `button.sel` (green outline) with `aria-pressed`. Never cream. |
 | Link vs button | A link navigates to another page or site. A button performs an action. The Next button is the one navigation button. |
 | Search list | For lists too long for a select (yeast strains, malt products): a text field with the result list under it. The list opens on focus with every entry, narrows while typing, and ignores accents and word order. Rows are 44px or taller: name, then key values in Small `--soft`. The manual-entry choice stays first. |
 | Row remove (×) | Muted, 44px target, at the end of the row. Removal shows the undo bar. |
 | Undo bar | Toast at bottom center for 10 s, naming the item and amount, with an Undo button. Deletions that reach Google Drive wait for the window to close. |
-| Substitutes | Malt library: a search list for one product, then the closest product of each other maltster in the table below. Under each malt on Recipe: folded `details` in a row of its own (`tr.subrow`), a table of product (link to the maltster's sheet), Δ color, sheet color and extract. On the Shopping list: one line with the closest product of each maltster. |
+| Substitutes | Malt library: a search list for one product, then the closest product of each other maltster in the table below. Under each malt on Recipe: folded `details` in a row of its own (`tr.subrow`), a table of product (link to the maltster's sheet), Δ color, sheet color and extract. On the Shopping list: folded `details` under the item with the closest product of each maltster. |
 | Update note | `.news`: `--hopbg` bar at the top of every page after an update, with the version and one line on what changed. Stays until Close; shown once per version and device. |
 | Confirm | Only for deleting a whole batch (plus undo). |
 | Table | Numeric columns (values, ranges) right-aligned in both header and cells (`th.n`, `td.n`), tabular figures; text columns left-aligned. Units in the column header in square brackets, e.g. `[mg L⁻¹]`. Wide tables scroll sideways on phones. |

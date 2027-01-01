@@ -35,8 +35,20 @@ const srv = http.createServer((q, s) => {
   assert.strictEqual((await batches())[0].water.acidPlan, null, 'planned dose cleared with the acid');
   await p.click('#undo'); assert.strictEqual((await batches())[0].water.acidPlan, 5, 'undo restores the dose');
   await p.evaluate(() => { document.querySelector('#ws5 details').open = true; }); await p.selectOption('[data-k="b.water.acid"]', 'lac88');
+  assert.ok(await p.evaluate(() => document.querySelector('#ws5 details').open), 'options stay open after a select');
+  assert.match(await txt('#wstatus'), /Water plan complete/); assert.match(await txt('#weighOut'), /Gypsum/);
   await p.selectOption('[data-k="b.water.source"]', 'custom'); await go('brewday');
   assert.match(await txt('.bdstep'), /tap or custom/); await go('water'); await p.selectOption('[data-k="b.water.source"]', 'ro');
+
+  // Phone: current tab in view on every page, malt names not cut off, no sideways scroll
+  for (const v of await p.$$eval('#nav a', a => a.map(x => x.dataset.v))) {
+    await go(v);
+    assert.ok(await p.evaluate(() => { const a = document.querySelector('#nav a.on').getBoundingClientRect(), n = document.querySelector('#nav').getBoundingClientRect(); return a.left >= n.left - 1 && a.right <= n.right + 1; }), v + ': tab in view');
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), v + ': no sideways scroll');
+  }
+  await go('recipe'); assert.ok(await p.evaluate(() => document.querySelector('.grow select').clientWidth) > 200, 'malt name width');
+  await go('shop'); await p.locator('#shopOut summary').first().click(); await p.locator('[data-act=have]').nth(1).check();
+  assert.ok(await p.evaluate(() => document.querySelector('#shopOut details').open), 'substitutes stay open'); await p.locator('[data-act=have]').nth(1).uncheck();
 
   // Brew day: order, ingredients, both pH readings
   await go('brewday');

@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.19.0';
+const APP_VERSION = '1.20.0';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.19.0', text: 'Malt library: Find a substitute. The first few letters of a malt are enough, and the closest match from each other maltster is listed.' };
+const NEWS = { version: '1.20.0', text: 'Yeast: one fermentation schedule (pitch, hold, diacetyl rest, cold crash), shown again on Brew day and Fermentation. Send to fridge loads it into Home Assistant once the link is set in Settings.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -71,13 +71,14 @@ function newBatch(name = 'New batch') {
     water: { source: S.eq.waterSource || 'ro', tsrc: 'style', target: { ...DEF_TARGET }, enabled: ['gyp', 'cacl', 'eps', 'nacl'], mode: 'auto', manual: {}, split: 'volume', soda: 0, lime: 0, mashPH: 5.4, acid: 'lac88', acidPlan: null, trimPH: '' },
     hops: [], yeast: newYeast(), extras: [],
     shop: { have: {} },
-    // Reserved for the fridge link (later phase): fermentation plan and readings archived from Home Assistant.
-    ferm: { plan: [], readings: [], source: null },
+    // sched: entries of the fermentation schedule (empty = default); sent: last Send to fridge. The hold temperature is yeast.fermC.
+    ferm: { plan: [], readings: [], source: null, sched: newSched(), sent: null },
     mash: { tempC: 66.7, min: 60, grainC: 20, spargeC: 77 }, family: '',
     pack: { date: '', method: 'Keg', volL: '', co2: '', notes: '' }, brewday: { step: 0, timers: {}, fired: {}, hopsIn: {} },
     log: [], notes: '', tasting: '', schema: 1
   };
 }
+const newSched = () => ({ pitchC: '', rampH: '', restSG: '', restBrix: '', riseC: '', restH: '', crashC: '' });
 function newYeast() { return { v: 2, name: '', lab: '', lot: '', form: 'dry', kind: 'ale', strainId: '', mfgDate: '', bestBy: '', packs: 1, packType: 'other', packCellsB: 100, viabPct: '', rateId: 'auto', fermC: '', dry: { sachetG: 11.5, cellsPerG: 10, doseMin: '', doseMax: '', rehydC: '', method: 'rehydrate' }, slurry: { mL: '', harvested: '', concBpmL: 1, viabPct: '' }, starter: { use: false, steps: [], pitchTime: '18:00', crash: true }, log: { pitchC: '', pitchAt: '', activeAt: '', notes: '' } }; }
 const packTypeOf = lab => /wyeast/i.test(lab) ? 'wy' : /white\s*labs/i.test(lab) ? 'pp' : 'other';
 // A maker's pack rule is written for beer yeast; wild, wine and low-alcohol cultures use the cell count on the label.
@@ -107,6 +108,7 @@ function upgradeBatch(b) {
   b.hops ??= []; b.extras ??= []; b.shop ??= { have: {} }; b.shop.have ??= {};
   b.yeast = upgradeYeast(b.yeast, b.status === 'Planning'); delete b.yeast.ogOverride; // OG comes from the recipe only (1.10)
   b.ferm ??= { plan: [], readings: [], source: null };
+  b.ferm.sched = { ...newSched(), ...(b.ferm.sched || {}) };
   b.log ??= []; b.grains ??= []; b.schema ??= 1;
   if (b.status === 'Planning') b.grains.forEach(refreshMalt); // brewed batches keep the values they were planned with
   b.mash = { tempC: 66.7, min: 60, grainC: 20, spargeC: 77, ...(b.mash || {}) };
@@ -1016,6 +1018,8 @@ function yeastCalc(b) {
   const at = pitchDate(b), strain = Y.STRAINS.find(x => x.id === y.strainId) || null;
   const out = { og, ogPlan, volL, rate, rateId, P, need, at, strain, src: 0, viab: 1, st: null, makerPacks: null, stale: '' };
   out.t = Y.temps(strain, y.kind, y.fermC);
+  out.sched = Y.schedule(out.t, b.ferm.sched, +latest(b, 'knockout', 'sg')?.value || og, strain?.att);
+  out.t.pitch = out.sched.pitchC; // an entered pitch temperature counts everywhere, also for the maker's pack rule
   const m = +y.dry.sachetG || 11.5, cpg = +y.dry.cellsPerG || 10;
   out.dryDose = +y.dry.doseMin > 0; // a maker's g/hL dose decides; without one, the cell count does
   out.dry = Y.drySachets(volL || 1, m, out.dryDose ? +y.dry.doseMin : 0, +y.dry.doseMax || 0);
@@ -1070,11 +1074,17 @@ V.yeast = {
         ${f === 'slurry' ? '' : f === 'liquid' && Y.packById(y.packType).date === 'bestBy' ? `<label>Best by date${dtIn('b.yeast.bestBy', 'date')}</label>` : `<label>Manufacture date${dtIn('b.yeast.mfgDate', 'date')}</label>`}</div>
         ${f === 'slurry' ? '<p class="soft" style="margin-top:8px">Slurry age comes from the harvest date in the slurry card below.</p>' : ''}
         <p class="soft" id="strainInfo" style="margin-top:10px"></p></section>
-      <section class="card"><h2>Pitch rate and temperature</h2><div class="fields">
+      <section class="card"><h2>Pitch rate</h2><div class="fields">
         <label>Pitch rate<select id="f-b-yeast-rateId" data-k="b.yeast.rateId" data-kind="text"><option value="auto" ${y.rateId === 'auto' ? 'selected' : ''}>Suggested for type and gravity</option>${Y.RATES.map(x => `<option value="${x.id}" ${x.id === y.rateId ? 'selected' : ''}>${esc(x.name)}: ${x.r}</option>`).join('')}</select></label>
-        ${fld('Fermentation temperature', 'b.yeast.fermC', 'temp', { d: 1, ph: r(toD('temp', Y.temps(Y.STRAINS.find(x => x.id === y.strainId), y.kind, '').ferm), 0) })}
-      </div><p id="ptemp" style="margin-top:10px"></p><div class="kpis" id="ykpi" style="margin-top:14px"></div></section>
+      </div><div class="kpis" id="ykpi" style="margin-top:14px"></div></section>
     </div>
+    <section class="card" style="margin-top:18px"><h2>Fermentation schedule</h2>
+      <p class="soft">Sets the beer temperature from pitch to cold crash. Empty fields use the gray default; the fermentation temperature is the one to check against the recipe.</p>
+      <div class="fields" style="margin-top:10px">
+        ${fld('Fermentation temperature', 'b.yeast.fermC', 'temp', { d: 1 })}${fld('Pitch temperature', 'b.ferm.sched.pitchC', 'temp', { d: 1 })}${fld('Time from pitch to fermentation temperature', 'b.ferm.sched.rampH', 'num', { d: 0, u: 'h' })}
+        ${fld('Rest starts at gravity', 'b.ferm.sched.restSG', 'num', { d: 3, step: '0.001', ph: 'none' })}${fld('Rest starts at refractometer reading', 'b.ferm.sched.restBrix', 'num', { d: 1, u: '°Bx', ph: 'none' })}${fld('Rest rise', 'b.ferm.sched.riseC', 'dtemp', { d: 1 })}${fld('Rest ramp time', 'b.ferm.sched.restH', 'num', { d: 0, u: 'h' })}
+        ${fld('Cold crash temperature', 'b.ferm.sched.crashC', 'temp', { d: 1 })}
+      </div><div id="schedOut" style="margin-top:14px"></div></section>
     ${f === 'dry' ? `<div class="g2" style="margin-top:18px">
       <section class="card"><h2>Dry yeast</h2><div class="fields">
         ${fld('Sachet mass', 'b.yeast.dry.sachetG', 'num', { d: 1, u: 'g' })}${fld("Maker's dose, minimum", 'b.yeast.dry.doseMin', 'num', { d: 0, u: 'g/hL', ph: 'none' })}${fld("Maker's dose, maximum", 'b.yeast.dry.doseMax', 'num', { d: 0, u: 'g/hL', ph: 'none' })}${fld('Viable cells', 'b.yeast.dry.cellsPerG', 'num', { d: 0, u: 'B/g' })}
@@ -1130,9 +1140,10 @@ V.yeast = {
         ${row('Effective pitch rate', 'cells', k.eff ? r(k.eff, 2) + ' × 10<sup>6</sup> cells mL<sup>−1</sup> °P<sup>−1</sup>' : '–')}
         </tbody></table></div>`;
     }
-    const ok = k.enough, fT = x => fmtU('temp', x, 0);
-    const pt = $('#ptemp');
-    if (pt) pt.innerHTML = fT(k.t.pitch) === fT(k.t.ferm) ? `Pitch and ferment at <b>${fT(k.t.ferm)}</b>.` : `Pitch at <b>${fT(k.t.pitch)}</b>, then rise to <b>${fT(k.t.ferm)}</b> over 18 to 36 h.`;
+    const ok = k.enough, d = k.sched.def, ph = (key, v) => { const i = $('#f-b-' + key); if (i) i.placeholder = v === '' ? 'none' : v; };
+    ph('yeast-fermC', r(toD('temp', Y.temps(k.strain, y.kind, '').ferm), 0)); ph('ferm-sched-pitchC', r(toD('temp', d.pitchC), 0)); ph('ferm-sched-rampH', r(d.rampH, 0)); ph('ferm-sched-restSG', r(d.restSG, 3));
+    ph('ferm-sched-riseC', r(toD('dtemp', d.riseC), 0)); ph('ferm-sched-restH', r(d.restH, 0)); ph('ferm-sched-crashC', r(toD('temp', d.crashC), 0));
+    $('#schedOut').innerHTML = schedTable(k.sched) + sendRow(b, k.sched);
     el.innerHTML = kp('OG from recipe', k.og ? r(k.og, 3) : '–') + kp('Extract', k.P ? r(k.P, 1) + ' °P' : '–') + kp('Rate, 10⁶/(mL·°P)', r(k.rate.r, 2))
       + kp('Cells needed', k.need ? r(k.need, 0) + ' B' : '–') + kp('Cells pitched', r(k.pitched, 0) + ' B', ok == null ? '' : ok ? 'good' : 'bad') + kp('Effective rate', k.eff ? r(k.eff, 2) : '–');
     const ys = $('#ystatus');
@@ -1368,7 +1379,7 @@ function bdSteps(b) {
     { id: 'knockout', title: 'Flame out', body: `<p>Measure the hot volume. Target <b>${fmtU('vol', c.v.postHot)}</b>.</p>${wp.length ? `<h3>Whirlpool hops</h3><ul class="plain">${wp.map(hopRow).join('')}</ul>` : ''}`, inputs: bdIn(b, 'knockout', 'vol', 'Post-boil volume (hot)') },
     { id: 'chill', title: 'Chill', body: `<p>Chill to <b>${fmtU('temp', pitchT, 0)}</b>${k.strain?.tempC ? ` (${esc(k.strain.name)}: ${rangeT(k.strain.tempC)})` : ''}. Transfer to the sanitised fermenter.</p>`, inputs: bdIn(b, 'chill', 'temp', 'Wort temperature') },
     { id: 'o2', title: 'Oxygenate', body: `<p>Typical for ${fmtU('vol', +b.batchL)} of ale wort: pure O₂ through a 0.5 µm stone, about 60 s at 1 L/min; higher gravity or lager wort takes more. Shaking or splashing reaches lower dissolved O₂.</p>`, inputs: bdIn(b, 'chill', 'o2', 'Oxygen time') },
-    { id: 'pitch', title: 'Pitch yeast', body: `<p>${esc(yeastSummary(b))}</p>${y.form === 'dry' ? `<p class="soft">${y.dry.method === 'sprinkle' ? 'Sprinkled dry over the wort.' : 'Rehydrated.'} Steps are on the Yeast page.</p>` : k.useStarter ? `<p class="soft">${y.starter.crash ? 'Decant the starter, leaving 100–200 mL, swirl and pitch.' : 'Swirl and pitch the whole starter.'}</p>` : ''}<div class="row"><button class="pri" data-act="pitchNow">Pitched now</button>${y.log.pitchAt ? `<span class="soft">Pitched ${esc(y.log.pitchAt.replace('T', ' '))}</span>` : ''}</div>`,
+    { id: 'pitch', title: 'Pitch yeast', body: `<p>${esc(yeastSummary(b))}</p>${y.form === 'dry' ? `<p class="soft">${y.dry.method === 'sprinkle' ? 'Sprinkled dry over the wort.' : 'Rehydrated.'} Steps are on the Yeast page.</p>` : k.useStarter ? `<p class="soft">${y.starter.crash ? 'Decant the starter, leaving 100–200 mL, swirl and pitch.' : 'Swirl and pitch the whole starter.'}</p>` : ''}<div class="row"><button class="pri" data-act="pitchNow">Pitched now</button>${y.log.pitchAt ? `<span class="soft">Pitched ${esc(y.log.pitchAt.replace('T', ' '))}</span>` : ''}</div><h3 style="margin-top:16px">Fermentation schedule</h3>${schedTable(k.sched)}${sendRow(b, k.sched)}<p class="soft" style="margin-top:8px"><a href="#yeast">Change on Yeast</a></p>`,
       inputs: `<p class="soft wide">Target pitch temperature: <b>${fmtU('temp', pitchT, 0)}</b></p>` + fld('Pitch temperature (actual)', 'b.yeast.log.pitchC', 'temp', { d: 1 }) },
     { id: 'og', title: 'Original gravity and volume', body: `<p>Target OG <b>${c.ok ? r(c.grav.og, 3) : '–'}</b>, ${fmtU('vol', +b.batchL)} into the fermenter.</p>`, inputs: bdIn(b, 'knockout', 'sg', 'Original gravity', { ph: c.ok ? r(c.grav.og, 3) : '' }) + bdIn(b, 'ferm', 'vol', 'Volume into fermenter') },
   ];
@@ -1385,16 +1396,60 @@ V.brewday = {
   }
 };
 
+// ----- Fermentation schedule and fridge link -----
+// Edited on Yeast only; Brew day and Fermentation show the same table and Send button. Stage names match the Home Assistant card.
+function schedTable(x) {
+  // To 0.5 °F, as sent to the fridge
+  const tv = c => us() ? +(Math.round(toD('temp', c) * 2) / 2).toFixed(1) : r(c, 1), T = c => `<b class="nw">${tv(c)} ${unitOf('temp')}</b>`, same = (a, c) => Math.abs(a - c) < 0.05, H = h => `${r(h, 0)} h`;
+  const start = [x.restSG != null ? `gravity ${r(x.restSG, 3)}` : '', x.restBrix ? `${r(x.restBrix, 1)} °Bx on the refractometer` : ''].filter(Boolean).join(' or ');
+  return `<div class="scroll"><table><thead><tr><th>Stage</th><th>Beer temperature</th><th>Starts</th></tr></thead><tbody>
+    <tr><td>Ferment</td><td>${same(x.pitchC, x.holdC) ? `hold ${T(x.holdC)}` : `${T(x.pitchC)} to ${T(x.holdC)} over ${H(x.rampH)}, then hold`}</td><td>at pitch</td></tr>
+    <tr><td>Warm up (diacetyl rest)</td><td>${same(x.riseC, 0) ? `hold ${T(x.holdC)}` : `${T(x.holdC)} to ${T(x.restC)} over ${H(x.restH)}, then hold`}</td><td>${start ? 'at ' + start : 'in the last third of fermentation'}</td></tr>
+    <tr><td>Cold crash</td><td>${T(x.crashC)}</td><td>after the same reading 3 days in a row and a clean diacetyl test</td></tr></tbody></table></div>`;
+}
+// The link is a secret: kept on this device only, in neither Drive nor the backup file.
+const fridgeLink = () => Store.getLocal('fridge', null);
+const sentKey = x => new URLSearchParams(Y.fridgeParams(x)).toString();
+function sendRow(b, x) {
+  const at = b.ferm.sent?.at ? fmtDT(new Date(b.ferm.sent.at)) : '';
+  const note = !at ? '' : b.ferm.sent.key === sentKey(x) ? `Last sent ${at}.` : `Changed since the last send on ${at}.`;
+  return `<div class="row" style="margin-top:12px">${fridgeLink() ? '<button data-act="sendFridge">Send to fridge</button>' : '<span class="soft">Send to fridge: not set up on this device. <a href="#settings">Set up in Settings</a></span>'}${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>
+    ${fridgeLink() ? '<p class="soft" style="margin-top:8px">Fills the number boxes in Home Assistant. The stage stays as it is and is picked there. A phone notification lists what arrived.</p>' : ''}`;
+}
+// A plain link opened in a new tab: a page served over https may open an http address, but not fetch from it.
+// "sent" lets Home Assistant ignore an old link when the browser reloads the tab later.
+ACT.sendFridge = (t, b) => {
+  const l = fridgeLink(), x = yeastCalc(b).sched, bad = Y.scheduleErrors(x);
+  if (!l) return go('settings');
+  if (bad.length) return toast(`Not sent. Check on Yeast: ${bad.join(', ')}.`);
+  const a = document.createElement('a');
+  a.href = `${l.base}/api/webhook/${l.id}?${new URLSearchParams({ ...Y.fridgeParams(x), name: b.name.slice(0, 60), sent: Math.floor(Date.now() / 1000) })}`;
+  a.target = '_blank'; a.rel = 'noopener noreferrer';
+  a.click();
+  b.ferm.sent = { at: new Date().toISOString(), key: sentKey(x) };
+  save('batches/' + b.id); render();
+  toast('Fridge link opened. The phone notification confirms the numbers.');
+};
+ACT.saveFridge = () => {
+  let u = null; try { u = new URL($('#haAddr').value.trim()); } catch (e) { }
+  const id = $('#haHook').value.trim();
+  if (!u || !/^https?:$/.test(u.protocol)) return toast('The address starts with http:// or https://.');
+  if (!/^[\w-]{16,}$/.test(id)) return toast('The webhook ID has at least 16 letters, digits, - or _.');
+  Store.setLocal('fridge', { base: u.origin, id }); render(); toast('Fridge link saved on this device.');
+};
+ACT.clearFridge = () => { const old = fridgeLink(); Store.setLocal('fridge', null); render(); toast('Fridge link removed', () => { Store.setLocal('fridge', old); render(); }); };
+
 // ----- Fermentation and packaging -----
 V.ferment = {
   html() {
     const b = cur(), y = b.yeast, k = yeastCalc(b);
     const ent = b.log.filter(e => ['fermcheck', 'final', 'ferm'].includes(e.stage)).sort((a, c) => (a.t || '').localeCompare(c.t || ''));
-    return `<div class="head"><div><h1>Fermentation</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · Yeast log, gravity readings and packaging.</p></div>
+    return `<div class="head"><div><h1>Fermentation</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · Schedule, yeast log, gravity readings and packaging.</p></div>
       <div class="row">${['Fermenting', 'Conditioning', 'On tap'].map(x => `<button class="${b.status === x ? 'sel' : ''}" aria-pressed="${b.status === x}" data-act="setStatus" data-s="${x}">${x}</button>`).join('')}</div></div>
+    <section class="card" style="margin-bottom:18px"><h2>Fermentation schedule</h2>${schedTable(k.sched)}${sendRow(b, k.sched)}<p class="soft" style="margin-top:8px"><a href="#yeast">Change on Yeast</a></p></section>
     <div class="g2">
       <section class="card"><h2>Yeast log</h2><div class="fields">
-        <p style="grid-column:1/-1">Fermentation temperature: <b>${fmtU('temp', k.t.ferm, 0)}</b>${k.t.ferm > k.t.pitch + 0.01 ? ', reached over 18 to 36 h after pitching' : ''} <span class="soft">(set on Yeast)</span><br>Pitch: target <b>${fmtU('temp', k.t.pitch, 0)}</b>, actual <b>${y.log.pitchC !== '' && y.log.pitchC != null ? esc(fmtU('temp', y.log.pitchC, 1)) : '–'}</b> <span class="soft">(entered on Brew day)</span></p>
+        <p style="grid-column:1/-1">Pitch: target <b>${fmtU('temp', k.t.pitch, 0)}</b>, actual <b>${y.log.pitchC !== '' && y.log.pitchC != null ? esc(fmtU('temp', y.log.pitchC, 1)) : '–'}</b> <span class="soft">(entered on Brew day)</span></p>
         <label>Pitched at${dtIn('b.yeast.log.pitchAt', 'datetime-local')}</label><label>First visible activity${dtIn('b.yeast.log.activeAt', 'datetime-local')}</label>
         <label class="wide">Notes<input type="text" data-k="b.yeast.log.notes" data-kind="text" id="f-b-yeast-log-notes" value="${esc(y.log.notes)}" placeholder="Krausen height, blow-off, off-flavors, harvest"></label>
       </div><div class="kpis" id="ylog" style="margin-top:14px"></div><p class="soft" style="margin-top:8px">OG from the brew-day step; FG from the readings.</p></section>
@@ -1594,7 +1649,11 @@ V.settings = {
         <p class="soft" style="margin-top:10px">Restore replaces documents with the same key and keeps all others.</p>
       </section>
       <section class="card"><h2>Fridge link</h2>
-        <p class="soft">Coming in a later phase: live beer and fridge temperatures and setpoints from Home Assistant, over the Tailscale HTTPS address. Each batch already has a place to archive its fermentation readings.</p>
+        <p>Lets Send to fridge load the fermentation schedule into Home Assistant. ${fridgeLink() ? '<b class="good">Set up on this device.</b>' : 'Not set up on this device.'}</p>
+        <div class="fields"><label class="wide">Home Assistant address<input type="url" id="haAddr" autocomplete="off" value="${esc(fridgeLink()?.base || '')}" placeholder="http://"></label>
+        <label class="wide">Webhook ID<input type="text" id="haHook" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(fridgeLink()?.id || '')}"></label></div>
+        <div class="row" style="margin-top:10px"><button data-act="saveFridge">Save link</button>${fridgeLink() ? '<button class="ghost" data-act="clearFridge">Remove link</button>' : ''}</div>
+        <p class="soft" style="margin-top:10px">The address of any Home Assistant page works, as opened on this device. The webhook ID is the one in the receiving automation. Both stay on this device and are not synced or exported.</p>
       </section>
       <section class="card"><h2>About</h2>
         <p>Brew lab ${APP_VERSION}. Works offline once installed. <a href="../">Home</a> · <a href="../privacy.html">Privacy</a> · <a href="https://github.com/dkuncick/brew-lab">Source</a></p>
@@ -1855,6 +1914,7 @@ const ASSUMPTIONS = [
   `Slurry: 1 × 10<sup>9</sup> cells mL<sup>−1</sup> (app setting within 0.8–2, p. 124), used within 14 days (p. 161) and at 90 % viability or more (p. 165).${cite('whiteZ')} Without a measurement the limit of 90 % is used for the count.`,
   `Starter growth without agitation (eq ${eqNo('grow')}) interpolates Figure 5.5 (p. 140), measured from 100 × 10<sup>9</sup> cells at 1.036 and 70 °F; regular shaking about doubles the new cells (p. 136).${cite('whiteZ')} Scaling with inoculation per liter and with gravity, the constant value below 12.5 and the straight decline above 200 × 10<sup>9</sup> cells L<sup>−1</sup> are app settings. Stir plate growth (eq ${eqNo('gx')}) follows Troester;${cite('troesterGrow')} it is applied per gram of dry malt extract, where Troester uses grams of extract, so it reads about 5 % high. Dry malt extract: 100 g L<sup>−1</sup> for 1.037 (eq ${eqNo('dme')}).${cite('wlStarter')} Step times of 24 h (stir plate), 36 h (shaken) and 48 h (no agitation) are app settings within 24–48 h (p. 145).${cite('whiteZ')}`,
   `Pitch temperature: 2 °F below the fermentation temperature, within the 1–3 °F of p. 97,${cite('whiteZ')} but not below the maker’s range; Fermentis yeast is pitched at the fermentation temperature, as stated for S-04${cite('ferm04')} and applied to the other Fermentis strains. With no temperature entered, fermentation is 2 °F above the low end of the maker’s range (app setting; Fermentis: the low end), or 20 °C for ale and 10 °C for lager without a strain (p. 94).${cite('whiteZ')}`,
+  `Fermentation schedule: pitch to fermentation temperature over 24 h (18–36 h), then a diacetyl rest 5 °F warmer (4–10 °F) reached over 48 h (1–2 days), starting in the last third of fermentation (last third to quarter); the ranges are from p. 97,${cite('whiteZ')} the values within them are app settings. The rest gravity leaves one third of the expected drop, from the measured original gravity where there is one and the middle of the maker’s attenuation range. Cold crash at 35 °F is an app setting. The refractometer reading is an entry only: it has no default, because no conversion for fermenting beer has been checked against its source.`,
   `Ion ranges per style family are Brew lab defaults: working values, not a published table.`,
   `Malt substitutes match by malt type and sheet color, the middle of the printed range. The band of ±20 %, at least ±1 °L, is an app setting. Color and extract are the maltsters’ own figures, linked per product in the Malt library; flavor is not compared, and extract is for information because makers differ in grind and basis.`,
   `Color and extract potential of the default malts, the default Equipment values and the split of the planned acid dose between strike water and trim are working values without a cited source.`,

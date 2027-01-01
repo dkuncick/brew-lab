@@ -162,5 +162,21 @@ const GIS = `window.google={accounts:{oauth2:{initTokenClient:o=>({requestAccess
   const roots = Object.values(files).filter(f => f.name === 'Brew lab' && !f.trashed).length;
   console.log('Brew lab folders:', roots);
   if (!cn.includes('Dunkel No. 1') || !cn.includes('Düsseldorf Alt No. 1') || roots !== 1) { console.error('RESTORE FAILED'); process.exitCode = 1; }
+  // Fridge link: saved on one device, it reaches a wiped device through Drive; the address choice stays per device;
+  // a link kept by version 1.20 moves over but does not replace the one in Drive; the backup leaves it out.
+  const FID = 'test-webhook-0123456789', open = async p => { await p.evaluate(() => { location.hash = 'settings'; }); await p.waitForTimeout(300); };
+  await open(A); await A.fill('#ha-home', '192.168.1.50'); await A.fill('#ha-away', 'http://100.99.1.2/lovelace/0'); await A.fill('#haHook', FID);
+  await A.click('[data-act="saveFridge"]'); await A.waitForTimeout(300); await A.click('[data-at="away"]'); await syncNow(A); await A.waitForTimeout(800);
+  const D = await device('second wiped PC');
+  await D.evaluate(() => { Store.setLocal('fridge', { base: 'http://100.70.0.1', id: 'old-device-link-000000' }); });
+  await D.reload(); await D.waitForTimeout(300);
+  const moved = await D.evaluate(() => [Store.get('fridge').away, Store.getLocal('fridge', null)]);
+  await D.click('#safetyCard button.pri'); await D.waitForTimeout(1200); await open(D);
+  const linkD = await D.evaluate(() => Store.get('fridge')), used = p => p.textContent('[data-act="fridgeAt"].sel');
+  await D.click('[data-at="home"]'); await syncNow(A); await A.waitForTimeout(500); await open(A);
+  const [dl] = await Promise.all([A.waitForEvent('download'), A.click('[data-act="exportAll"]')]);
+  const backup = fs.readFileSync(await dl.path(), 'utf8'), use = [await used(A), await used(D)];
+  console.log('fridge link:', JSON.stringify({ moved, linkD, use, inBackup: backup.includes(FID) }));
+  if (moved[0] !== 'http://100.70.0.1' || moved[1] || linkD.home !== 'http://192.168.1.50' || linkD.away !== 'http://100.99.1.2' || linkD.id !== FID || use.join() !== 'Tailscale,Home' || backup.includes(FID) || !backup.includes('"equipment"') && !backup.includes('"batch:')) { console.error('FRIDGE LINK FAILED'); process.exitCode = 1; }
   await br.close(); server?.close();
 })();

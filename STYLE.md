@@ -83,6 +83,7 @@ Named CSS custom properties in `site/app/index.html`. Light and dark values swit
 | `--soft` | #6b5a50 | #b8a597 | Secondary text, captions |
 | `--line` | #e6dbd2 | #3a2a20 | Borders, table rules |
 | `--field` | #ffffff | #170e09 | Input background |
+| `--hint` | #96877c | #86766a | Default values and examples inside empty boxes (placeholders) |
 | `--malt` / `--malt2` | #3a1a0e / #5b2c17 | same | Brand: header, hero card, toast |
 | `--onmalt` / `--onmalt2` | #f6e7d8 / #d8bba5 | same | Text on malt; primary button in dark mode |
 | `--hop` / `--hopbg` | #4f7d16 / #eaf3dc | #9ccc4a / #22301a | Good, done, selected, links |
@@ -119,6 +120,7 @@ No hard-coded colors in CSS or inline styles; `tests/style.test.js` enforces thi
 | Toggle | Outlined; selected state `button.sel` (green outline) with `aria-pressed`. Never cream. |
 | Link vs button | A link navigates to another page or site. A button performs an action. The Next button is the one navigation button. |
 | Search list | For lists too long for a select (yeast strains, malt products): a text field with the result list under it. The list opens on focus with every entry, narrows while typing, and ignores accents and word order. Rows are 44px or taller: name, then key values in Small `--soft`. The manual-entry choice stays first. |
+| Default in a box | Placeholder in `--hint`, italic. Entered numbers are Barlow 600 in `--ink`, so a default never looks like an entry. |
 | Row remove (×) | Muted, 44px target, at the end of the row. Removal shows the undo bar. |
 | Undo bar | Toast at bottom center for 10 s, naming the item and amount, with an Undo button. Deletions that reach Google Drive wait for the window to close. |
 | Substitutes | Malt library: a search list for one product, then the closest product of each other maltster in the table below. Under each malt on Recipe: folded `details` in a row of its own (`tr.subrow`), a table of product (link to the maltster's sheet), Δ color, sheet color and extract. On the Shopping list: folded `details` under the item with the closest product of each maltster. |
@@ -140,6 +142,7 @@ One owner per input. Elsewhere the value is shown read-only with a link to its o
 | Pitch temperature (actual) | Brew day, Pitch step | Fermentation (with target) |
 | Fermentation schedule (pitch, hold, diacetyl rest, cold crash) | Yeast | Brew day Pitch step, Fermentation; copied to Home Assistant by Send to fridge, where a manual change holds until the next send |
 | Pitch temperature (target) | Yeast, schedule card; default derived from the fermentation temperature and the strain range | Brew day Chill and Pitch steps, Fermentation |
+| Fridge link (home and Tailscale address, webhook ID) | Settings; synced through Drive, not in the backup file. The choice of address is per device | Address in use, next to Send to fridge |
 | Equipment values | Equipment; a batch that has left Planning keeps its own copy | Volumes and temperatures on Recipe, Water and Brew day |
 
 ## 7. Wording

@@ -2,7 +2,7 @@
 // Every document lives in this device's localStorage and is the working copy.
 // Google Drive (drive.js) is the shared copy; sync compares versions per document.
 //
-// Document keys: 'equipment', 'malts', 'settings', 'batch:<id>'.
+// Document keys: 'equipment', 'malts', 'settings', 'fridge', 'batch:<id>'.
 // Device-only values (current batch, Drive token, Drive file ids)
 // live under 'brewlab:local' and are never uploaded.
 (function (g) {
@@ -27,9 +27,9 @@
     meta(key) { return meta[key] || null; },
     allMeta() { return meta; },
     // Local edit: saves now, marks the document for upload.
-    put(key, data) {
+    put(key, data, updated = new Date().toISOString()) {
       const ok = write(PREFIX + key, data);
-      meta[key] = { ...(meta[key] || {}), updated: new Date().toISOString(), dirty: true };
+      meta[key] = { ...(meta[key] || {}), updated, dirty: true };
       write(META, meta);
       listeners.forEach(f => f({ type: 'local', key }));
       return ok;

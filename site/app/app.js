@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.20.3';
+const APP_VERSION = '1.21.0';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.20.3', text: 'Yeast: “No strain” clears the strain with its pack tables, and no preparation shows until a form is chosen. The fermentation schedule boxes line up, and the rest gravity stays empty until the recipe has a real original gravity.' };
+const NEWS = { version: '1.21.0', text: 'Settings: the fridge link (home address, Tailscale address, webhook ID) is stored in Google Drive and comes back after a browser reset. Default values in boxes are now light and italic, entered values bold.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -255,6 +255,7 @@ function readAll() {
   if (!cur()) S.cur = Object.values(S.batches).sort((a, b) => (b.date || '').localeCompare(a.date || ''))[0]?.id || null;
 }
 function load() {
+  moveOldFridgeLink();
   readAll();
   const c = Store.getLocal('cur', null); if (c && S.batches[c]) S.cur = c;
   S.loaded = true;
@@ -590,7 +591,7 @@ const ACT = {
   disconnect() { Drive.signOut(); syncLabel({ state: 'off', msg: 'Not connected to Drive' }); render(); toast('Disconnected. Data remains on this device and in Drive.'); },
   exportAll() {
     const all = { app: 'brew-lab', exported: new Date().toISOString(), docs: {} };
-    for (const k of Store.keys()) all.docs[k] = Store.get(k);
+    for (const k of Store.keys()) if (k !== 'fridge') all.docs[k] = Store.get(k); // the fridge link is a secret
     download(`brew-lab backup ${localDate()}.json`, JSON.stringify(all, null, 2), 'application/json');
   },
   exportCSV(t, b) { download(`${b.date} ${b.name} notebook.csv`, notebookCSV(b), 'text/csv'); },
@@ -1129,7 +1130,7 @@ V.yeast = {
       </div><div class="kpis" id="ykpi" style="margin-top:14px"></div></section>
     </div>
     <section class="card" style="margin-top:18px"><h2>Fermentation schedule</h2>
-      <p class="soft">Sets the beer temperature from pitch to cold crash. Empty fields use the gray default; the fermentation temperature is the one to check against the recipe.</p>
+      <p class="soft">Sets the beer temperature from pitch to cold crash. Light italic values are defaults, used while a box is empty; the fermentation temperature is the one to check against the recipe.</p>
       <div class="fields" style="margin-top:10px">
         ${fld('Fermentation temperature', 'b.yeast.fermC', 'temp', { d: 1 })}${fld('Pitch temperature', 'b.ferm.sched.pitchC', 'temp', { d: 1 })}${fld('Ferment ramp time', 'b.ferm.sched.rampH', 'num', { d: 0, u: 'h' })}
         ${fld('Rest starts at gravity', 'b.ferm.sched.restSG', 'num', { d: 3, step: '0.001' })}${fld('Rest starts at Brix', 'b.ferm.sched.restBrix', 'num', { d: 1, u: '°Bx', ph: 'none' })}${fld('Rest rise, total', 'b.ferm.sched.riseC', 'dtemp', { d: 1 })}${fld('Rest ramp time', 'b.ferm.sched.restH', 'num', { d: 0, u: 'h' })}
@@ -1193,7 +1194,7 @@ V.yeast = {
     const ok = k.enough, d = k.sched.def, ph = (key, v) => { const i = $('#f-b-' + key); if (i) i.placeholder = v; };
     ph('yeast-fermC', r(toD('temp', Y.temps(k.strain, y.kind, '').ferm), 0)); ph('ferm-sched-pitchC', r(toD('temp', d.pitchC), 0)); ph('ferm-sched-rampH', r(d.rampH, 0)); ph('ferm-sched-restSG', r(d.restSG, 3));
     ph('ferm-sched-riseC', r(toD('dtemp', d.riseC), 0)); ph('ferm-sched-restH', r(d.restH, 0)); ph('ferm-sched-crashC', r(toD('temp', d.crashC), 0));
-    $('#schedOut').innerHTML = (k.strain ? '' : `<p class="soft">No strain from the list: the gray temperatures are general ${y.kind} values, and the rest gravity has no default.</p>`) + schedTable(k.sched) + sendRow(b, k.sched);
+    $('#schedOut').innerHTML = (k.strain ? '' : `<p class="soft">No strain from the list: the light italic temperatures are general ${y.kind} values, and the rest gravity has no default.</p>`) + schedTable(k.sched) + sendRow(b, k.sched);
     el.innerHTML = kp('OG from recipe', k.og ? r(k.og, 3) : '–') + kp('Extract', k.P ? r(k.P, 1) + ' °P' : '–') + kp('Rate, 10⁶/(mL·°P)', r(k.rate.r, 2))
       + kp('Cells needed', k.need ? r(k.need, 0) + ' B' : '–') + kp('Cells pitched', k.pitched == null ? '–' : r(k.pitched, 0) + ' B', ok == null ? '' : ok ? 'good' : 'bad') + kp('Effective rate', k.eff ? r(k.eff, 2) : '–');
     const ys = $('#ystatus');
@@ -1458,14 +1459,30 @@ function schedTable(x) {
     <tr><td>Warm up (diacetyl rest)</td><td>${same(x.riseC, 0) ? `hold ${T(x.holdC)}` : `${T(x.holdC)} to ${T(x.restC)} over ${H(x.restH)}, then hold`}</td><td>${start ? 'at ' + start : 'in the last third of fermentation'}</td></tr>
     <tr><td>Cold crash</td><td>${T(x.crashC)}</td><td>after the same reading 3 days in a row and a clean diacetyl test</td></tr></tbody></table></div>`;
 }
-// The link is a secret: kept on this device only, in neither Drive nor the backup file.
-const fridgeLink = () => Store.getLocal('fridge', null);
+// The link is the document 'fridge': { home, away, id }, synced to the private Drive folder and left out of the
+// exported backup. Which address to use is a choice of this device; with only one address saved, that one is used.
+const FRIDGE_AT = { home: 'home address', away: 'Tailscale address' };
+function fridgeLink() {
+  const d = Store.get('fridge'); if (!d?.id) return null;
+  const pick = Store.getLocal('fridgeAt', 'home'), at = d[pick] ? pick : d.home ? 'home' : 'away';
+  return d[at] ? { base: d[at], id: d.id, at } : null;
+}
+// Up to 1.20 the link was kept on the device only. It moves into the document with an old date, so that a link
+// already in Drive wins. Tailscale addresses are 100.64.0.0/10 or end in .ts.net.
+function moveOldFridgeLink() {
+  const o = Store.getLocal('fridge', null); if (!o?.id) return;
+  if (!Store.get('fridge')) {
+    const h = new URL(o.base).hostname, m = h.match(/^100\.(\d+)\./), at = h.endsWith('.ts.net') || (m && +m[1] >= 64 && +m[1] <= 127) ? 'away' : 'home';
+    Store.put('fridge', { home: '', away: '', id: o.id, [at]: o.base }, '2000-01-01T00:00:00.000Z'); Store.setLocal('fridgeAt', at);
+  }
+  Store.setLocal('fridge', null);
+}
 const sentKey = x => new URLSearchParams(Y.fridgeParams(x)).toString();
 function sendRow(b, x) {
   const at = b.ferm.sent?.at ? fmtDT(new Date(b.ferm.sent.at)) : '';
   const note = !at ? '' : b.ferm.sent.key === sentKey(x) ? `Last sent ${at}.` : `Changed since the last send on ${at}.`;
-  return `<div class="row" style="margin-top:12px">${fridgeLink() ? '<button data-act="sendFridge">Send to fridge</button>' : '<span class="soft">Send to fridge: not set up on this device. <a href="#settings">Set up in Settings</a></span>'}${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>
-    ${fridgeLink() ? '<p class="soft" style="margin-top:8px">Fills the number boxes in Home Assistant. The stage stays as it is and is picked there. A phone notification lists what arrived.</p>' : ''}`;
+  return `<div class="row" style="margin-top:12px">${fridgeLink() ? '<button data-act="sendFridge">Send to fridge</button>' : '<span class="soft">Send to fridge: no fridge link yet. <a href="#settings">Set up in Settings</a></span>'}${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>
+    ${fridgeLink() ? '<p class="soft" style="margin-top:8px">Fills the number boxes in Home Assistant. The stage stays as it is and is picked there. A phone notification lists what arrived. Uses the ' + FRIDGE_AT[fridgeLink().at] + ' (<a href="#settings">Settings</a>).</p>' : ''}`;
 }
 // A plain link opened in a new tab: a page served over https may open an http address, but not fetch from it.
 // "sent" lets Home Assistant ignore an old link when the browser reloads the tab later.
@@ -1482,13 +1499,22 @@ ACT.sendFridge = (t, b) => {
   toast('Fridge link opened. The phone notification confirms the numbers.');
 };
 ACT.saveFridge = () => {
-  let u = null; try { u = new URL($('#haAddr').value.trim()); } catch (e) { }
-  const id = $('#haHook').value.trim();
-  if (!u || !/^https?:$/.test(u.protocol)) return toast('The address starts with http:// or https://.');
-  if (!/^[\w-]{16,}$/.test(id)) return toast('The webhook ID has at least 16 letters, digits, - or _.');
-  Store.setLocal('fridge', { base: u.origin, id }); render(); toast('Fridge link saved on this device.');
+  const d = { id: $('#haHook').value.trim() };
+  for (const k of ['home', 'away']) {
+    const v = $('#ha-' + k).value.trim(); d[k] = '';
+    if (!v) continue;
+    try { const u = new URL(/^[a-z]+:\/\//i.test(v) ? v : 'http://' + v); if (!/^https?:$/.test(u.protocol)) throw 0; d[k] = u.origin; } catch (e) { return toast(`The ${FRIDGE_AT[k]} is not a web address.`); }
+  }
+  if (!d.home && !d.away) return toast('One address is needed: home or Tailscale.');
+  if (!/^[\w-]{16,}$/.test(d.id)) return toast('The webhook ID has at least 16 letters, digits, - or _.');
+  Store.put('fridge', d); render(); scheduleSync(500);
+  toast(Store.getLocal('linked', false) ? 'Fridge link saved.' : 'Fridge link saved on this device. It reaches Drive once Google Drive is connected.');
 };
-ACT.clearFridge = () => { const old = fridgeLink(); Store.setLocal('fridge', null); render(); toast('Fridge link removed', () => { Store.setLocal('fridge', old); render(); }); };
+ACT.fridgeAt = t => { Store.setLocal('fridgeAt', t.dataset.at); render(); };
+ACT.clearFridge = () => {
+  const old = Store.get('fridge'), m = Store.remove('fridge', UNDO_MS + 2000); render(); setTimeout(() => scheduleSync(0), UNDO_MS + 2500);
+  toast('Fridge link removed', () => { Store.restore('fridge', old, m); render(); scheduleSync(); });
+};
 
 // ----- Fermentation and packaging -----
 V.ferment = {
@@ -1700,11 +1726,16 @@ V.settings = {
         <p class="soft" style="margin-top:10px">Restore replaces documents with the same key and keeps all others.</p>
       </section>
       <section class="card"><h2>Fridge link</h2>
-        <p>Lets Send to fridge load the fermentation schedule into Home Assistant. ${fridgeLink() ? '<b class="good">Set up on this device.</b>' : 'Not set up on this device.'}</p>
-        <div class="fields"><label class="wide">Home Assistant address<input type="url" id="haAddr" autocomplete="off" value="${esc(fridgeLink()?.base || '')}" placeholder="http://"></label>
-        <label class="wide">Webhook ID<input type="text" id="haHook" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(fridgeLink()?.id || '')}"></label></div>
-        <div class="row" style="margin-top:10px"><button data-act="saveFridge">Save link</button>${fridgeLink() ? '<button class="ghost" data-act="clearFridge">Remove link</button>' : ''}</div>
-        <p class="soft" style="margin-top:10px">The address of any Home Assistant page works, as opened on this device. The webhook ID is the one in the receiving automation. Both stay on this device and are not synced or exported.</p>
+        ${(() => {
+          const d = Store.get('fridge') || {}, l = fridgeLink();
+          const addr = (k, label, ph) => `<label class="wide">${label}<input type="text" inputmode="url" id="ha-${k}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(d[k] || '')}" placeholder="${ph}"></label>`;
+          return `<p>Lets Send to fridge load the fermentation schedule into Home Assistant. ${l ? '<b class="good">Set up.</b>' : 'Not set up.'}</p>
+        <div class="fields">${addr('home', 'Home address (on the home network)', 'http://192.168.…')}${addr('away', 'Tailscale address (home and away, needs Tailscale on the device)', 'http://100.…')}
+        <label class="wide">Webhook ID (from the receiving automation)<input type="text" id="haHook" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(d.id || '')}"></label></div>
+        <div class="row" style="margin-top:10px"><button data-act="saveFridge">Save link</button>${d.id ? '<button class="ghost" data-act="clearFridge">Remove link</button>' : ''}</div>
+        ${l ? `<h3 style="margin-top:16px">Address used on this device</h3><div class="row" role="group" aria-label="Address used on this device">${Object.keys(FRIDGE_AT).map(k => `<button data-act="fridgeAt" data-at="${k}" class="${l.at === k ? 'sel' : ''}" aria-pressed="${l.at === k}" ${d[k] ? '' : 'disabled'}>${k === 'home' ? 'Home' : 'Tailscale'}</button>`).join('')}</div>` : ''}
+        <p class="soft" style="margin-top:10px">Addresses and webhook ID sync through Google Drive and are left out of the backup file. The choice of address stays on this device; the default is home.</p>`;
+        })()}
       </section>
       <section class="card"><h2>About</h2>
         <p>Brew lab ${APP_VERSION}. Works offline once installed. <a href="../">Home</a> · <a href="../privacy.html">Privacy</a> · <a href="https://github.com/dkuncick/brew-lab">Source</a></p>

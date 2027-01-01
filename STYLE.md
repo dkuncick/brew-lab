@@ -118,6 +118,7 @@ No hard-coded colors in CSS or inline styles; `tests/style.test.js` enforces thi
 | Secondary button | Outlined: every other action. |
 | Toggle | Outlined; selected state `button.sel` (green outline) with `aria-pressed`. Never cream. |
 | Link vs button | A link navigates to another page or site. A button performs an action. The Next button is the one navigation button. |
+| Search list | For lists too long for a select (yeast strains): a text field with the result list under it. The list opens on focus with every entry, narrows while typing, and ignores accents and word order. Rows are 44px or taller: name, then key values in Small `--soft`. The manual-entry choice stays first. |
 | Row remove (×) | Muted, 44px target, at the end of the row. Removal shows the undo bar. |
 | Undo bar | Toast at bottom center for 10 s, naming the item and amount, with an Undo button. Deletions that reach Google Drive wait for the window to close. |
 | Update note | `.news`: `--hopbg` bar at the top of every page after an update, with the version and one line on what changed. Stays until Close; shown once per version and device. |

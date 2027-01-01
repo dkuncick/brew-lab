@@ -174,7 +174,38 @@
     return { cells: (+mL || 0) * (+concBpmL || 0) * viab, viab, measured, days, tooOld: days != null && Math.floor(days) > SLURRY_MAX_DAYS, tooWeak: viab < SLURRY_MIN_VIAB };
   }
 
+  // Fermentation schedule [°C, h]. s: entries of the batch; an empty entry takes the default. Y p. 97: rise from pitch to
+  // fermentation temperature over 18–36 h (24 h taken), then +4–10 °F (5 °F taken) over 1–2 days (48 h taken) in the last
+  // third to quarter of fermentation (start of the last third taken). Cold crash 35 °F: app setting.
+  // Expected FG: middle of the maker's attenuation range. og may be null; then the rest gravity stays empty.
+  const SCHED_DEF = { rampH: 24, riseC: 5 / 1.8, restH: 48, crashC: 3 / 1.8 };
+  const entry = v => v !== '' && v != null && isFinite(v) ? +v : null;
+  function restStartSG(og, att) {
+    if (!(og > 1) || !att) return null;
+    const a = (att[0] == null ? att[1] : (att[0] + att[1]) / 2) / 100, drop = (og - 1) * a;
+    return Math.round((og - drop * 2 / 3) * 1000) / 1000;
+  }
+  function schedule(t, s, og, att) {
+    const d = { ...SCHED_DEF, pitchC: t.pitch, restSG: restStartSG(og, att), restBrix: null }, v = k => entry(s?.[k]) ?? d[k];
+    const out = { holdC: t.ferm, def: d };
+    for (const k in d) out[k] = v(k);
+    out.restC = out.holdC + out.riseC;
+    return out;
+  }
+  // Limits: 32–90 °F is what the fridge automation accepts; times up to 100 h are what its boxes hold.
+  function scheduleErrors(x) {
+    const T = c => { const f = c * 1.8 + 32; return f >= 31.95 && f <= 90.05; }, H = h => h > 0 && h <= 100;
+    return [T(x.pitchC) ? '' : 'pitch temperature', T(x.holdC) ? '' : 'fermentation temperature', H(x.rampH) ? '' : 'ferment ramp time',
+      x.riseC >= 0 && T(x.restC) ? '' : 'rest rise', H(x.restH) ? '' : 'rest ramp time', T(x.crashC) ? '' : 'cold crash temperature',
+      x.restSG == null || (x.restSG > 1 && x.restSG < 1.2) ? '' : 'rest start gravity', x.restBrix == null || (x.restBrix >= 0 && x.restBrix <= 40) ? '' : 'rest start Brix'].filter(Boolean);
+  }
+  // The numbers as the fridge boxes take them: °F to the nearest 0.5 (the automation's step), h, SG, °Bx. An empty reminder value goes out as 0.
+  function fridgeParams(x) {
+    const f1 = v => String(+(+v).toFixed(1)), F = c => f1(Math.round((c * 1.8 + 32) * 2) / 2);
+    return { pitch: F(x.pitchC), hold: F(x.holdC), ramp: f1(x.rampH), rise: f1(x.riseC * 1.8), rest: f1(x.restH), crash: F(x.crashC), sg: x.restSG == null ? '0' : (+x.restSG).toFixed(3), brix: x.restBrix == null ? '0' : f1(x.restBrix) };
+  }
+
   const apparentAttenuation = (og, fg) => og > 1 && fg > 0 ? (og - fg) / (og - 1) * 100 : NaN;
 
-  g.Yeast = { RATES, rateById, suggestRate, STRAINS, PACKS, packById, MAX_PACK_DAYS, SLURRY_MAX_DAYS, UNSTIRRED, temps, plato, cellsNeeded, dmeFor, growthUnstirred, growthStir, growth, runStarter, planStarter, timeline, drySachets, drySachetsCells, DRY_SURVIVAL, slurryCheck, apparentAttenuation, STEP_HOURS, daysBetween };
+  g.Yeast = { RATES, rateById, suggestRate, STRAINS, PACKS, packById, MAX_PACK_DAYS, SLURRY_MAX_DAYS, UNSTIRRED, temps, plato, cellsNeeded, dmeFor, growthUnstirred, growthStir, growth, runStarter, planStarter, timeline, drySachets, drySachetsCells, DRY_SURVIVAL, slurryCheck, schedule, scheduleErrors, fridgeParams, apparentAttenuation, STEP_HOURS, daysBetween };
 })(typeof window !== 'undefined' ? window : globalThis);

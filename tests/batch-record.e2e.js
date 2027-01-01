@@ -108,6 +108,25 @@ const srv = http.createServer((q, s) => {
     assert.deepStrictEqual(off, [], 'boxes line up at ' + width);
   }
 
+  // Schedule chart: ramps to scale, holds labeled with what ends them. Send to fridge asks first.
+  await p.setViewportSize({ width: 412, height: 900 }); await pick('WLP004'); await go('yeast');
+  await fill('[data-k="b.ferm.sched.rampH"]', '36'); await fill('[data-k="b.ferm.sched.restH"]', '48'); await fill('[data-k="b.ferm.sched.restSG"]', '1.027');
+  for (const v of ['yeast', 'ferment']) {
+    await go(v); const t = (await p.locator('.sched svg').textContent()).replace(/\s+/g, ' ');
+    for (const x of ['36 h', '48 h', '1.027', 'until 3 equal', 'diacetyl test']) assert.ok(t.includes(x), v + ' chart: ' + x);
+    const len = await p.$$eval('.sched .ln:not(.hd)', l => l.slice(0, 2).map(x => x.x2.baseVal.value - x.x1.baseVal.value)); assert.ok(Math.abs(len[1] / len[0] - 48 / 36) < 0.01, 'ramps to scale');
+    assert.ok(await p.$eval('.sched svg', s => { const a = s.getBoundingClientRect(); return [...s.querySelectorAll('text')].every(x => { const q = x.getBoundingClientRect(); return q.left >= a.left - 1 && q.right <= a.right + 1 && q.bottom <= a.bottom + 1; }); }), v + ' chart: labels inside');
+  }
+  await p.evaluate(() => { Store.put('fridge', { home: 'http://fridge.test', away: '', id: 'test-webhook-0123456789' }); window.opened = []; HTMLAnchorElement.prototype.click = function () { window.opened.push(this.href); }; });
+  for (const v of ['yeast', 'ferment', 'brewday']) {
+    await go(v); if (v === 'brewday') await step('Pitch yeast');
+    await p.click('[data-act=sendFridge]'); assert.match(await txt('dialog.ask'), /Replace the fridge’s numbers with “New batch”\? The stage is not changed\./);
+    await p.keyboard.press('Enter'); await p.waitForTimeout(50); assert.strictEqual(await p.locator('dialog').count(), 0); // Cancel has the focus
+  }
+  assert.deepStrictEqual(await p.evaluate(() => window.opened), []);
+  await p.click('[data-act=sendFridge]'); await p.click('dialog .yes');
+  const sent = await p.evaluate(() => window.opened); assert.strictEqual(sent.length, 1); assert.match(sent[0], /fridge\.test\/api\/webhook\/.*ramp=36.*sg=1\.027/);
+
   // Malt library: the default pH follows the color at once
   await go('malts'); const ph = await p.inputValue('[data-k="malts.1.pHDI"]'); await fill('[data-k="malts.1.L"]', '9');
   assert.notStrictEqual(await p.inputValue('[data-k="malts.1.pHDI"]'), ph);

@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.22.0';
+const APP_VERSION = '1.23.0';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.22.0', text: 'Mash pH: no acid dose for a target outside 5.0–5.8 or a reading more than 0.3 from the prediction. Disconnect revokes Google access. Damaged records are skipped and named.' };
+const NEWS = { version: '1.23.0', text: 'Fermentation schedule: a chart of target beer temperature against time, on Yeast and Fermentation. Send to fridge now asks before it replaces the numbers.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -1239,7 +1239,7 @@ V.yeast = {
     const ok = k.enough, d = k.sched.def, ph = (key, v) => { const i = $('#f-b-' + key); if (i) i.placeholder = v; };
     ph('yeast-fermC', r(toD('temp', Y.temps(k.strain, y.kind, '').ferm), 0)); ph('ferm-sched-pitchC', r(toD('temp', d.pitchC), 0)); ph('ferm-sched-rampH', r(d.rampH, 0)); ph('ferm-sched-restSG', r(d.restSG, 3));
     ph('ferm-sched-riseC', r(toD('dtemp', d.riseC), 0)); ph('ferm-sched-restH', r(d.restH, 0)); ph('ferm-sched-crashC', r(toD('temp', d.crashC), 0));
-    $('#schedOut').innerHTML = (k.strain ? '' : `<p class="soft">No strain from the list: the light italic temperatures are general ${y.kind} values, and the rest gravity has no default.</p>`) + schedTable(k.sched) + sendRow(b, k.sched);
+    $('#schedOut').innerHTML = (k.strain ? '' : `<p class="soft">No strain from the list: the light italic temperatures are general ${y.kind} values, and the rest gravity has no default.</p>`) + schedTable(k.sched) + schedChart(k.sched) + sendRow(b, k.sched);
     el.innerHTML = kp('OG from recipe', k.og ? r(k.og, 3) : '–') + kp('Extract', k.P ? r(k.P, 1) + ' °P' : '–') + kp('Rate, 10⁶/(mL·°P)', r(k.rate.r, 2))
       + kp('Cells needed', k.need ? r(k.need, 0) + ' B' : '–') + kp('Cells pitched', k.pitched == null ? '–' : r(k.pitched, 0) + ' B', ok == null ? '' : ok ? 'good' : 'bad') + kp('Effective rate', k.eff ? r(k.eff, 2) : '–');
     const ys = $('#ystatus');
@@ -1497,9 +1497,38 @@ V.brewday = {
 
 // ----- Fermentation schedule and fridge link -----
 // Edited on Yeast only; Brew day and Fermentation show the same table and Send button. Stage names match the Home Assistant card.
+const schedT = c => us() ? +(Math.round(toD('temp', c) * 2) / 2).toFixed(1) : +r(c, 1); // to 0.5 °F, as sent to the fridge
+const sameT = (a, c) => Math.abs(a - c) < 0.05;
+// Chart of the schedule: target beer temperature against time. Ramps are to scale. The two holds end on readings, so
+// their length is unknown: they are drawn dashed, at a fixed width, over a break in the time axis.
+function schedChart(x) {
+  if (Y.scheduleErrors(x).length) return '';
+  const W = Math.round(Math.max(300, Math.min(680, innerWidth - (innerWidth > 800 ? 340 : 84)))), L = 34, R = 8, top = 24, bot = 190, wide = W > 480;
+  const h1 = sameT(x.pitchC, x.holdC) ? 0 : +x.rampH, h2 = sameT(x.riseC, 0) ? 0 : +x.restH;
+  const hold1 = wide ? 120 : 74, hold2 = wide ? 130 : 86, cr = wide ? 70 : 44, k = h1 + h2 ? (W - L - R - hold1 - hold2 - cr) / (h1 + h2) : 0;
+  const xs = [L]; for (const w of [h1 * k, hold1, h2 * k, hold2, cr]) xs.push(xs.at(-1) + w);
+  const P = schedT(x.pitchC), H = schedT(x.holdC), D = schedT(x.restC), K = schedT(x.crashC), u = unitOf('temp'), q = us() ? 10 : 5;
+  const lo = Math.floor(Math.min(P, H, D, K) / q) * q, hi = Math.max(lo + q, Math.ceil(Math.max(P, H, D, K) / q) * q), y = t => bot - (t - lo) / (hi - lo) * (bot - top), f = n => n.toFixed(1);
+  const line = (a, t, b, t2, cls = '') => `<line class="ln ${cls}" x1="${f(a)}" y1="${f(y(t))}" x2="${f(b)}" y2="${f(y(t2))}"/>`;
+  const text = (a, b, t, cls = '', anchor = 'middle') => `<text class="${cls}" x="${f(a)}" y="${f(b)}" text-anchor="${anchor}">${t}</text>`;
+  const lines = (a, ts) => ts.map((t, i) => text(a, bot + 38 + i * 17, t)).join('');
+  const mid = i => (xs[i] + xs[i + 1]) / 2, brk = a => `<path class="bk" d="M${f(a - 5)} ${bot + 6}l5 -12M${f(a + 1)} ${bot + 6}l5 -12"/>`;
+  const ticks = []; for (let t = lo; t <= hi; t += q) ticks.push(t);
+  const sg = x.restSG != null ? r(x.restSG, 3) : '', bx = x.restBrix ? `${r(x.restBrix, 1)} °Bx` : '', until = sg || bx ? ['until', sg || bx, sg && bx ? 'or ' + bx : ''] : ['until last', 'third of', 'fermentation'];
+  const say = `Target beer temperature: ${P} ${u}, ${h1 ? `to ${H} ${u} over ${r(h1, 0)} h, ` : ''}hold ${until.filter(Boolean).join(' ')}, ${h2 ? `to ${D} ${u} over ${r(h2, 0)} h, ` : ''}hold until 3 equal readings and a diacetyl test, then ${K} ${u}.`;
+  return `<figure class="sched"><figcaption>Target beer temperature [${u}] against time</figcaption>
+    <svg viewBox="0 0 ${W} 270" style="max-width:${W}px" role="img" aria-label="${esc(say)}">
+    ${ticks.map(t => `<line class="gr" x1="${L}" x2="${W - R}" y1="${f(y(t))}" y2="${f(y(t))}"/>${text(L - 6, y(t) + 5, t, '', 'end')}`).join('')}
+    <line class="ax" x1="${L}" x2="${W - R}" y1="${bot}" y2="${bot}"/>${[...new Set(xs.slice(0, 5).map(f))].map(a => `<line class="ax" x1="${a}" x2="${a}" y1="${bot}" y2="${bot + 5}"/>`).join('')}
+    ${h1 ? line(xs[0], P, xs[1], H) + text(mid(0), bot + 20, r(h1, 0) + ' h') : ''}${line(xs[1], H, xs[2], H, 'hd')}${brk(mid(1))}
+    ${h2 ? line(xs[2], H, xs[3], D) + text(mid(2), bot + 20, r(h2, 0) + ' h') : ''}${line(xs[3], D, xs[4], D, 'hd')}${brk(mid(3))}
+    ${line(xs[4], D, xs[4], K)}${line(xs[4], K, xs[5], K)}
+    ${h1 ? text(xs[0] + 4, y(P) + (P <= H ? 20 : -9), P, 'v', 'start') : ''}${text(mid(1), y(H) - 9, H, 'v')}${text(mid(3), y(D) - 9, D, 'v')}${text(mid(4), y(K) - 9, K, 'v')}
+    ${lines(mid(1), until)}${lines(mid(3), ['until 3 equal', 'readings +', 'diacetyl test'])}${lines(mid(4) - (wide ? 0 : 4), ['cold', 'crash'])}</svg>
+    <p class="soft">Ramps to scale. Dashed: hold that ends on a reading, so its length is not known. Plan only, no live fridge data.</p></figure>`;
+}
 function schedTable(x) {
-  // To 0.5 °F, as sent to the fridge
-  const tv = c => us() ? +(Math.round(toD('temp', c) * 2) / 2).toFixed(1) : r(c, 1), T = c => `<b class="nw">${tv(c)} ${unitOf('temp')}</b>`, same = (a, c) => Math.abs(a - c) < 0.05, H = h => `${r(h, 0)} h`;
+  const tv = schedT, T = c => `<b class="nw">${tv(c)} ${unitOf('temp')}</b>`, same = sameT, H = h => `${r(h, 0)} h`;
   const start = [x.restSG != null ? `gravity ${r(x.restSG, 3)}` : '', x.restBrix ? `${r(x.restBrix, 1)} °Bx on the refractometer` : ''].filter(Boolean).join(' or ');
   return `<div class="scroll"><table><thead><tr><th>Stage</th><th>Beer temperature</th><th>Starts</th></tr></thead><tbody>
     <tr><td>Ferment</td><td>${same(x.pitchC, x.holdC) ? `hold ${T(x.holdC)}` : `${T(x.pitchC)} to ${T(x.holdC)} over ${H(x.rampH)}, then hold`}</td><td>at pitch</td></tr>
@@ -1534,9 +1563,23 @@ function sendRow(b, x) {
 // A plain link opened in a new tab: a page served over https may open an http address, but not fetch from it.
 // "sent" lets Home Assistant ignore an old link when the browser reloads the tab later.
 ACT.sendFridge = (t, b) => {
-  const l = fridgeLink(), x = yeastCalc(b).sched, bad = Y.scheduleErrors(x);
-  if (!l) return go('settings');
+  const bad = Y.scheduleErrors(yeastCalc(b).sched);
+  if (!fridgeLink()) return go('settings');
   if (bad.length) return toast(`Not sent. Check on Yeast: ${bad.join(', ')}.`);
+  ask(`Replace the fridge’s numbers with “${b.name}”? The stage is not changed.`, 'Send', () => sendFridge(b));
+};
+// Question before an action that replaces something outside the app. The action runs inside the click on the
+// button, so the browser still lets it open a tab. Cancel has the focus; Esc cancels.
+function ask(msg, yes, fn) {
+  const d = document.createElement('dialog');
+  d.className = 'ask'; d.innerHTML = `<p>${esc(msg)}</p><div class="row"><button class="no" autofocus>Cancel</button><button class="pri yes">${esc(yes)}</button></div>`;
+  d.querySelector('.no').onclick = () => d.close();
+  d.querySelector('.yes').onclick = () => { d.close(); fn(); };
+  d.onclose = () => d.remove();
+  document.body.append(d); d.showModal();
+}
+function sendFridge(b) {
+  const l = fridgeLink(), x = yeastCalc(b).sched;
   const a = document.createElement('a');
   a.href = `${l.base}/api/webhook/${l.id}?${new URLSearchParams({ ...Y.fridgeParams(x), name: b.name.slice(0, 60), sent: Math.floor(Date.now() / 1000) })}`;
   a.target = '_blank'; a.rel = 'noopener noreferrer';
@@ -1544,7 +1587,7 @@ ACT.sendFridge = (t, b) => {
   b.ferm.sent = { at: new Date().toISOString(), key: sentKey(x) };
   save('batches/' + b.id); render();
   toast('Fridge link opened. The phone notification confirms the numbers.');
-};
+}
 ACT.saveFridge = () => {
   const d = { id: $('#haHook').value.trim() };
   for (const k of ['home', 'away']) {
@@ -1570,7 +1613,7 @@ V.ferment = {
     const ent = b.log.filter(e => ['fermcheck', 'final', 'ferm'].includes(e.stage)).sort((a, c) => (a.t || '').localeCompare(c.t || ''));
     return `<div class="head"><div><h1>Fermentation</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · Schedule, yeast log, gravity readings and packaging.</p></div>
       <div class="row">${['Fermenting', 'Conditioning', 'On tap'].map(x => `<button class="${b.status === x ? 'sel' : ''}" aria-pressed="${b.status === x}" data-act="setStatus" data-s="${x}">${x}</button>`).join('')}</div></div>
-    <section class="card" style="margin-bottom:18px"><h2>Fermentation schedule</h2>${schedTable(k.sched)}${sendRow(b, k.sched)}<p class="soft" style="margin-top:8px"><a href="#yeast">Change on Yeast</a></p></section>
+    <section class="card" style="margin-bottom:18px"><h2>Fermentation schedule</h2>${schedTable(k.sched)}${schedChart(k.sched)}${sendRow(b, k.sched)}<p class="soft" style="margin-top:8px"><a href="#yeast">Change on Yeast</a></p></section>
     <div class="g2">
       <section class="card"><h2>Yeast log</h2><div class="fields">
         <p style="grid-column:1/-1">Pitch: target <b>${fmtU('temp', k.t.pitch, 0)}</b>, actual <b>${y.log.pitchC !== '' && y.log.pitchC != null ? esc(fmtU('temp', y.log.pitchC, 1)) : '–'}</b> <span class="soft">(entered on Brew day)</span></p>

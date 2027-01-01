@@ -229,6 +229,10 @@ ol.refs,ol.assume{padding-left:1.6em;margin:0}ol.refs li,ol.assume li{margin:6px
 .st.compact td:nth-child(1){grid-area:n;font-weight:700;align-self:start;padding-top:12px}.st.compact td:nth-child(2){grid-area:vol}.st.compact td:nth-child(3){grid-area:sg}.st.compact td:nth-child(4){grid-area:air}.st.compact td:nth-child(5){grid-area:dme}.st.compact td:nth-child(6){grid-area:inoc}.st.compact td:nth-child(7){grid-area:cells}.st.compact td:nth-child(8){grid-area:x}
 }
 @media(max-width:600px){table{font-size:var(--fs-small)}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+.sched{margin:16px 0 0}.sched figcaption{font-weight:600;font-size:var(--fs-small);color:var(--soft)}.sched svg{display:block;width:100%;height:auto}.sched p{margin:6px 0 0}
+.sched text{font:400 var(--fs-small) Barlow,sans-serif;fill:var(--soft)}.sched text.v{font-weight:600;fill:var(--ink);stroke:var(--panel);stroke-width:4;paint-order:stroke}
+.sched .gr{stroke:var(--line)}.sched .ax{stroke:var(--soft)}.sched .bk{stroke:var(--soft);stroke-width:1.5;fill:none}.sched .ln{stroke:var(--hop);stroke-width:2.5;stroke-linecap:round}.sched .hd{stroke-dasharray:6 6}
+dialog.ask{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);padding:18px;width:min(420px,calc(100vw - 32px))}dialog.ask::backdrop{background:var(--shadow)}dialog.ask .row{justify-content:flex-end}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>

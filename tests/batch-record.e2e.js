@@ -113,7 +113,7 @@ const srv = http.createServer((q, s) => {
   await fill('[data-k="b.ferm.sched.rampH"]', '36'); await fill('[data-k="b.ferm.sched.restH"]', '48'); await fill('[data-k="b.ferm.sched.restSG"]', '1.027');
   for (const v of ['yeast', 'ferment']) {
     await go(v); const t = (await p.locator('.sched svg').textContent()).replace(/\s+/g, ' ');
-    for (const x of ['36 h', '48 h', '1.027', 'until 3 equal', 'diacetyl test']) assert.ok(t.includes(x), v + ' chart: ' + x);
+    for (const x of ['Pitch ', 'Ramp', 'Ferment', 'Rest', 'Crash', '36 h', '48 h', '1.027', 'until 3 equal', 'diacetyl test']) assert.ok(t.includes(x), v + ' chart: ' + x);
     const len = await p.$$eval('.sched .ln:not(.hd)', l => l.slice(0, 2).map(x => x.x2.baseVal.value - x.x1.baseVal.value)); assert.ok(Math.abs(len[1] / len[0] - 48 / 36) < 0.01, 'ramps to scale');
     assert.ok(await p.$eval('.sched svg', s => { const a = s.getBoundingClientRect(); return [...s.querySelectorAll('text')].every(x => { const q = x.getBoundingClientRect(); return q.left >= a.left - 1 && q.right <= a.right + 1 && q.bottom <= a.bottom + 1; }); }), v + ' chart: labels inside');
   }

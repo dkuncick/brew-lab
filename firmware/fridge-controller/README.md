@@ -2,7 +2,7 @@
 
 ESPHome firmware for the fermentation fridge: a bare ESP32 (38-pin DevKit) in the power box, two DS18B20 probes, and two outputs for compressor and heater. The control loop and settings run on the ESP32. WiFi and Home Assistant are needed only to read values and change settings; without them, control continues with the last settings.
 
-Status: version 0.3.1. Compiles and passes the PC tests. This version has not yet run on hardware. Version 0.3.0, with the same pins and control logic, runs on the controller: probes, Home Assistant, cooling and heating work.
+Status: version 0.3.2. Compiles and passes the PC tests. This version has not yet run on hardware. Version 0.3.1, with the same pins, runs on the controller: probes, Home Assistant, cooling, heating and updates over WiFi work.
 
 ## Operation
 
@@ -12,14 +12,17 @@ The controller also serves a page on the local network with the same readings an
 
 ## Control
 
-- **Beer mode**: the air target is the beer setpoint plus a proportional and an integral correction, limited to ± 10 °F around the setpoint. The integral does not grow while the air target is at the limit (anti-windup). The air temperature is held at the target within 0.5 °F.
+- **Beer mode**: the air target is the beer setpoint plus a proportional and an integral correction, limited to ± 10 °F around the setpoint. The integral does not grow while the air target is at the limit (anti-windup). Cooling or heating starts when the air is more than 0.5 °F from the target.
 - **Fridge mode**: the air temperature is held at the fridge setpoint.
+- **Change between heating and cooling**: needs 2 °F more, so 2.5 °F from the target, until the other output has run. The heat left in the mat and the cold left in the evaporator carry the air past the target; without the wider gap each output triggers the other. In Fridge mode the air can therefore stay up to 2.5 °F from the setpoint. A mode change or restart clears this.
 - **Compressor**: runs at least 3 min, stays off at least 5 min, and stays off for the first 5 min after power-up. Cooling starts at least 5 min after heating ends.
 - **Heater**: runs at least 30 s and stays off at least 1 min. Heating starts at least 2 min after cooling ends or after power-up.
 
 All limits and timings are in `Limits` at the top of `components/fridge_controller/control.h`. The control logic and values match the earlier Arduino version. Differences:
 
 - The integral stops growing at the air target limit. The Arduino version kept integrating, which adds overshoot after a large setpoint change.
+- The integral gain is 0.0006 instead of 0.0025 per °F·s (integral time 2.3 h instead of 33 min), from a cooling test with 5 gal of water. The water followed the air with a time constant of about 6 h.
+- Changing between heating and cooling needs the larger error described above.
 - Heating may start 2 min after cooling ends. The Arduino version waited 5 min.
 - Readings outside 0 to 120 °F are ignored. A DS18B20 that has just been reset can report 185 °F.
 - A probe without a valid reading for 10 s counts as missing. The outputs then switch off and Probe missing turns on in Home Assistant. The Arduino version switched off at the first bad reading.
@@ -79,6 +82,7 @@ The control code has no ESPHome dependency and is tested on a PC:
 g++ -std=c++20 -Wall -Wextra -o /tmp/fridge-tests tests/tests.cpp && /tmp/fridge-tests
 ```
 
-- Control: same decisions as the original Arduino functions (`tests/original_control.h`) over 800 h of simulated operation with random setpoints, modes and probe faults, with the changeover time and the integration of the original.
+- Control: same decisions as the original Arduino functions (`tests/original_control.h`) over 800 h of simulated operation with random setpoints, modes and probe faults, with the changeover time, integration and integral gain of the original and without the wider gap.
 - Protections: lockouts, minimum run times, rejected readings, missing probes and setpoint limits.
+- Changeover: larger error after the other output, normal band after the same output, cleared by a mode change.
 - Anti-windup: integral at, inside and leaving the limits, and overshoot after a large setpoint change in a simple fridge model.

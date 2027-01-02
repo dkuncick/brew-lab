@@ -207,7 +207,25 @@
     return { pitch: F(x.pitchC), hold: F(x.holdC), ramp: f1(x.rampH), rise: f1(x.riseC * 1.8), rest: f1(x.restH), crash: F(x.crashC), sg: x.restSG == null ? '0' : (+x.restSG).toFixed(3), brix: x.restBrix == null ? '0' : f1(x.restBrix) };
   }
 
+  // Refractometer log: the first raw reading at or below the rest value, and each reading that completes three days in a
+  // row with the same value. Equal to 0.1 °Bx counts as the same (app setting). A changed value or a day without a reading restarts the count.
+  const BRIX_DAYS = 3;
+  function brixMarks(log, rest) {
+    const day = t => Math.round(Date.parse(String(t).slice(0, 10) + 'T00:00Z') / DAY), x10 = v => Math.round(v * 10), out = {};
+    const l = log.filter(e => entry(e.value) != null && isFinite(day(e.t))).sort((a, c) => a.t.localeCompare(c.t));
+    let start = null, prev = null, done = false, hit = !(rest > 0);
+    for (const e of l) {
+      const d = day(e.t), m = [];
+      if (!prev || x10(e.value) !== x10(prev.value) || d - day(prev.t) > 1) { start = d; done = false; }
+      if (!hit && x10(e.value) <= x10(rest)) { hit = true; m.push('rest'); }
+      if (!done && d - start >= BRIX_DAYS - 1) { done = true; m.push('same'); }
+      if (m.length) out[e.id] = m;
+      prev = e;
+    }
+    return out;
+  }
+
   const apparentAttenuation = (og, fg) => og > 1 && fg > 0 ? (og - fg) / (og - 1) * 100 : NaN;
 
-  g.Yeast = { RATES, rateById, suggestRate, STRAINS, PACKS, packById, MAX_PACK_DAYS, SLURRY_MAX_DAYS, UNSTIRRED, temps, plato, cellsNeeded, dmeFor, growthUnstirred, growthStir, growth, runStarter, planStarter, timeline, drySachets, drySachetsCells, DRY_SURVIVAL, slurryCheck, schedule, scheduleErrors, fridgeParams, apparentAttenuation, STEP_HOURS, daysBetween };
+  g.Yeast = { RATES, rateById, suggestRate, STRAINS, PACKS, packById, MAX_PACK_DAYS, SLURRY_MAX_DAYS, UNSTIRRED, temps, plato, cellsNeeded, dmeFor, growthUnstirred, growthStir, growth, runStarter, planStarter, timeline, drySachets, drySachetsCells, DRY_SURVIVAL, slurryCheck, schedule, scheduleErrors, fridgeParams, BRIX_DAYS, brixMarks, apparentAttenuation, STEP_HOURS, daysBetween };
 })(typeof window !== 'undefined' ? window : globalThis);

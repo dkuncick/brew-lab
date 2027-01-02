@@ -122,6 +122,7 @@ No hard-coded colors in CSS or inline styles; `tests/style.test.js` enforces thi
 | Link vs button | A link navigates to another page or site. A button performs an action. The Next button is the one navigation button. |
 | Search list | For lists too long for a select (yeast strains, malt products): a text field with the result list under it. The list opens on focus with every entry, narrows while typing, and ignores accents and word order. Rows are 44px or taller: name, then key values in Small `--soft`. The manual-entry choice stays first. |
 | Default in a box | Placeholder in `--hint`, italic. Entered numbers are Barlow 600 in `--ink`, so a default never looks like an entry. |
+| Log mark | `.tag` after the value in a log row, for a reading that reaches a set point (e.g. “rest value reached”). States a fact about the reading, not an instruction. |
 | Row remove (×) | Muted, 44px target, at the end of the row. Removal shows the undo bar. |
 | Undo bar | Toast at bottom center for 10 s, naming the item and amount, with an Undo button. Deletions that reach Google Drive wait for the window to close. |
 | Substitutes | Malt library: a search list for one product, then the closest product of each other maltster in the table below. Under each malt on Recipe: folded `details` in a row of its own (`tr.subrow`), a table of product (link to the maltster's sheet), Δ color, sheet color and extract. On the Shopping list: folded `details` under the item with the closest product of each maltster. |

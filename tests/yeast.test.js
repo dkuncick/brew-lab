@@ -97,3 +97,17 @@ test('fermentation schedule: defaults, rest gravity, entries and fridge numbers'
   for (const [e, name] of [[{ pitchC: F(20) }, 'pitch temperature'], [{ riseC: 30 }, 'rest rise'], [{ riseC: -1 }, 'rest rise'], [{ rampH: 0 }, 'ferment ramp time'], [{ crashC: F(31) }, 'cold crash temperature'], [{ restSG: 1026 }, 'rest start gravity']])
     assert.deepStrictEqual(Y.scheduleErrors(Y.schedule(t, e, 1.05, null)), [name]);
 });
+
+test('Brix log: rest value and three equal days', () => {
+  const L = a => a.map(([t, value], i) => ({ id: i, t, value })), m = (a, rest) => Y.brixMarks(L(a), rest);
+  assert.deepStrictEqual(m([['2027-01-03T09:00', 12], ['2027-01-04T09:00', 9.1], ['2027-01-05T09:00', 8.9]], 9.1), { 1: ['rest'] }, 'first at or below');
+  assert.deepStrictEqual(m([['2027-01-03T09:00', 5]], null), {}, 'no rest value: no mark');
+  const run = [['2027-01-30T22:00', 7.2], ['2027-01-31T06:00', 7.2], ['2027-02-01T20:00', 7.2], ['2027-02-02T09:00', 7.2]];
+  assert.deepStrictEqual(m(run, null), { 2: ['same'] }, 'marked once, across a month end and uneven hours');
+  assert.deepStrictEqual(m(run, 7.2), { 0: ['rest'], 2: ['same'] });
+  assert.deepStrictEqual(m([...run].reverse(), null), { 1: ['same'] }, 'entry order does not matter');
+  assert.deepStrictEqual(m([['2027-01-03T08:00', 7], ['2027-01-03T12:00', 7], ['2027-01-03T18:00', 7]], null), {}, 'three readings on one day');
+  assert.deepStrictEqual(m([['2027-01-03T08:00', 7], ['2027-01-04T08:00', 7], ['2027-01-06T08:00', 7]], null), {}, 'skipped day');
+  assert.deepStrictEqual(m([['2027-01-03T08:00', 7], ['2027-01-04T08:00', 7], ['2027-01-04T20:00', 6.9], ['2027-01-05T08:00', 7]], null), {}, 'changed value');
+  assert.deepStrictEqual(m([['', 7], ['2027-01-04T08:00', ''], ['2027-01-05T08:00', 7]], null), {}, 'incomplete entries');
+});

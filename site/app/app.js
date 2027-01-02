@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.24.0';
+const APP_VERSION = '1.24.1';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.24.0', text: 'Fermentation: a Brix box for refractometer readings. The log marks the reading that reaches the rest value and three days in a row with the same Brix.' };
+const NEWS = { version: '1.24.1', text: 'The install screen states what the app is, what installing does and where data is saved. Fermentation: a Brix box for refractometer readings. The log marks the reading that reaches the rest value and three days in a row with the same Brix.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -1796,6 +1796,10 @@ function welcome() {
   document.body.classList.toggle('welcoming', !!mode);
   if (!mode) { el.hidden = true; el.innerHTML = ''; return; }
   const steps = Safety.installSteps(ENV), list = a => `<ol class="steps">${a.map(x => `<li>${x}</li>`).join('')}</ol>`;
+  // Statements for a first-time visitor; each must stay true of the code and of privacy.html.
+  const about = '<p>All-grain brewing calculator and brew log: recipe, water chemistry, yeast, brew day and fermentation.</p>',
+    data = '<p class="soft"><b>Data:</b> brewing records are saved on this device, and in the user’s own Google Drive if connected. No ads or tracking. <a href="../privacy.html">Privacy policy</a></p>',
+    installs = '<p class="soft"><b>Installing</b> adds a Brew lab icon that opens this web app in its own window, also offline. It requests no permissions; notifications are asked for later, when a brew day timer is first started, and can be declined.</p>';
   let body = '';
   if (mode === 'drive') body = `<p>Batches saved to Google Drive on other devices come back here; new batches are saved to Drive as well.</p>
     <button class="pri big" data-act="connect">Connect Google Drive</button>
@@ -1804,12 +1808,12 @@ function welcome() {
     <button class="link" data-act="continueBrowser">Continue in browser</button>`;
   else {
     const copy = `<button data-act="copyUrl">Copy app address</button>`;
-    if (ENV.install === 'prompt') body = `<p>Installs as an app with its own icon and window, and works offline.</p>
+    if (ENV.install === 'prompt') body = `${about}${installs}${data}
       <button class="pri big" data-act="install">Install Brew lab</button>
       ${installHelp ? `<div class="help"><p class="soft">The browser did not offer installation. If Brew lab is already installed, it opens from its icon. Otherwise:</p>${list(steps.map(esc))}</div>` : ''}`;
-    else if (ENV.install === 'ios') body = `<p>Installs as an app with its own icon, and works offline.</p>
+    else if (ENV.install === 'ios') body = `${about}${installs}${data}
       ${list([`Tap the Share button ${SHARE_ICON} in the Safari toolbar.`, 'Choose <b>Add to Home Screen</b>, then <b>Add</b>.'])}`;
-    else body = `<p>${esc(steps[0])}</p>${steps[1] ? `<p>${esc(steps[1])}</p>` : ''}<p class="soft">Installation works in Chrome or Edge on Android, Windows and Mac, and in Safari on iPhone and iPad.</p>${copy}`;
+    else body = `${about}${data}<p>${esc(steps[0])}</p>${steps[1] ? `<p>${esc(steps[1])}</p>` : ''}<p class="soft">Installation works in Chrome or Edge on Android, Windows and Mac, and in Safari on iPhone and iPad.</p>${copy}`;
     body += `<button class="link" data-act="continueBrowser">Continue in browser</button>`;
   }
   el.innerHTML = `<div class="wcard" role="dialog" aria-modal="true" aria-labelledby="wtitle">

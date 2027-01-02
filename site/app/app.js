@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.23.1';
+const APP_VERSION = '1.24.1';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.23.1', text: 'The install screen now states what the app is, what installing does and where brewing data is saved, with a link to the privacy page.' };
+const NEWS = { version: '1.24.1', text: 'The install screen states what the app is, what installing does and where data is saved. Fermentation: a Brix box for refractometer readings. The log marks the reading that reaches the rest value and three days in a row with the same Brix.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -53,7 +53,7 @@ const STAGES = [
   ['water', 'Water (RO check)'], ['strike', 'Strike water'], ['mashin', 'Mash-in'], ['mash15', 'Mash, 10–15 min'], ['mashend', 'Mash, end'], ['sparge', 'Last runnings'],
   ['preboil', 'Pre-boil'], ['knockout', 'Knockout'], ['chill', 'Chilled wort'], ['ferm', 'Into fermenter'], ['fermcheck', 'Fermentation check'], ['final', 'Final'], ['other', 'Other'],
 ];
-const QTYS = [['pH', 'pH'], ['sg', 'Gravity (SG)'], ['temp', 'Temperature'], ['vol', 'Volume'], ['tds', 'TDS'], ['acid', 'Acid added'], ['o2', 'Oxygenation time'], ['note', 'Note only']];
+const QTYS = [['pH', 'pH'], ['sg', 'Gravity (SG)'], ['brix', 'Brix (raw)'], ['temp', 'Temperature'], ['vol', 'Volume'], ['tds', 'TDS'], ['acid', 'Acid added'], ['o2', 'Oxygenation time'], ['note', 'Note only']];
 const YFORMS = [['dry', 'Dry'], ['liquid', 'Liquid'], ['slurry', 'Harvested slurry']];
 const AIR = [['stir', 'Stir plate'], ['shake', 'Shaken regularly'], ['none', 'No agitation']];
 const HOPUSE = ['Boil', 'Whirlpool', 'First wort', 'Dry hop'];
@@ -565,14 +565,8 @@ const ACT = {
   },
   tPause(t, b) { const tm = b.brewday.timers[t.dataset.t]; if (tm) tm.pausedLeft = tLeft(tm); save('batches/' + b.id); render(); },
   tReset(t, b) { const key = t.dataset.t; delete b.brewday.timers[key]; for (const f in b.brewday.fired) if (f.startsWith(key + ':') || (key === 'boil' && f.startsWith('hop:'))) delete b.brewday.fired[f]; save('batches/' + b.id); render(); },
-  fermAdd(t, b) {
-    const sg = parseFloat($('#fg-sg')?.value), tc = parseFloat($('#fg-t')?.value), n = $('#fg-n')?.value || '';
-    if (!isFinite(sg) && !isFinite(tc)) { $('#fg-sg')?.focus(); return; }
-    if (isFinite(sg)) b.log.push({ id: uid(), t: localDT(), stage: 'fermcheck', qty: 'sg', value: sg, sampleC: '', note: n });
-    if (isFinite(tc)) b.log.push({ id: uid(), t: localDT(), stage: 'fermcheck', qty: 'temp', value: fromD('temp', tc), sampleC: '', note: isFinite(sg) ? '' : n });
-    save('batches/' + b.id); render(); toast('Reading recorded');
-  },
-  fermFinal(t, b) { const sg = parseFloat($('#fg-sg')?.value); if (!isFinite(sg)) { $('#fg-sg')?.focus(); return; } b.log.push({ id: uid(), t: localDT(), stage: 'final', qty: 'sg', value: sg, sampleC: '', note: $('#fg-n')?.value || '' }); save('batches/' + b.id); render(); toast('Final gravity recorded'); },
+  fermAdd(t, b) { fermLog(b, 'fermcheck'); },
+  fermFinal(t, b) { fermLog(b, 'final'); },
   applyCal(t, b) {
     const k = t.dataset.k, v = +t.dataset.v; if (!isFinite(v)) return;
     freezeBrewed(); const old = S.eq[k]; S.eq[k] = v; save('app/equipment'); render();
@@ -646,7 +640,7 @@ let logEdited = false, lastLog = { stage: 'mash15', qty: 'pH' };
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'lt') logEdited = true;
-  if (el.id === 'lq') { const q = el.value; const u = $('#lvu'); if (u) u.textContent = q === 'temp' ? unitOf('temp') : q === 'vol' ? unitOf('vol') : q === 'tds' ? 'ppm' : q === 'acid' ? 'mL' : ''; $('#lv').disabled = q === 'note'; }
+  if (el.id === 'lq') { const q = el.value; const u = $('#lvu'); if (u) u.textContent = q === 'temp' ? unitOf('temp') : q === 'vol' ? unitOf('vol') : q === 'tds' ? 'ppm' : q === 'acid' ? 'mL' : q === 'brix' ? '°Bx' : ''; $('#lv').disabled = q === 'note'; }
   if (el.dataset?.act === 'grainPick') {
     const b = cur(), i = +el.dataset.i, m = S.malts.find(x => x.id === el.value); if (!m) return;
     b.grains[i] = { ...structuredClone(m), maltId: m.id, gid: b.grains[i].gid, kg: b.grains[i].kg }; save('batches/' + b.id); render();
@@ -1081,6 +1075,7 @@ function fmtLog(e) {
   if (e.qty === 'temp') return fmtU('temp', e.value, 1);
   if (e.qty === 'vol') return fmtU('vol', e.value);
   if (e.qty === 'sg') return r(e.value, 3);
+  if (e.qty === 'brix') return r(e.value, 1) + ' °Bx';
   if (e.qty === 'pH') return r(e.value, 2);
   if (e.qty === 'tds') return r(e.value, 0) + ' ppm';
   if (e.qty === 'acid') return r(e.value, 1) + ' mL';
@@ -1089,7 +1084,7 @@ function fmtLog(e) {
 // Notebook as CSV (written next to the batch in Drive, and used by Export). SI units, ISO-like local times.
 function notebookCSV(b) {
   const q = v => { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const unit = { pH: '', sg: '', temp: 'degC', vol: 'L', tds: 'ppm', acid: 'mL', note: '' };
+  const unit = { pH: '', sg: '', brix: 'degBx', temp: 'degC', vol: 'L', tds: 'ppm', acid: 'mL', note: '' };
   const rows = [['time', 'stage', 'quantity', 'value', 'unit', 'sample_temp_degC', 'note']];
   for (const e of [...(b.log || [])].sort((a, c) => (a.t || '').localeCompare(c.t || '')))
     rows.push([e.t, stageName(e.stage), e.qty, e.value === '' || e.value == null ? '' : +(+e.value).toFixed(5), unit[e.qty] ?? '', e.sampleC === '' || e.sampleC == null ? '' : +(+e.sampleC).toFixed(2), e.note]);
@@ -1612,10 +1607,22 @@ ACT.clearFridge = () => {
 };
 
 // ----- Fermentation and packaging -----
+// Records what is in the boxes; only the gravity can be the final gravity. The note goes with the first value.
+function fermLog(b, stage) {
+  const v = id => parseFloat($(id)?.value), sg = v('#fg-sg'), bx = v('#fg-bx'), tc = v('#fg-t'), final = stage === 'final';
+  if (final ? !isFinite(sg) : ![sg, bx, tc].some(isFinite)) { $('#fg-sg')?.focus(); return; }
+  if (isFinite(bx) && !(bx >= 0 && bx <= 40)) { $('#fg-bx').focus(); return toast('Brix is between 0 and 40.'); }
+  let note = $('#fg-n')?.value || ''; const t = localDT();
+  for (const [st, qty, value] of [[stage, 'sg', sg], ['fermcheck', 'brix', bx], ['fermcheck', 'temp', isFinite(tc) ? fromD('temp', tc) : NaN]])
+    if (isFinite(value)) { b.log.push({ id: uid(), t, stage: st, qty, value, sampleC: '', note }); note = ''; }
+  save('batches/' + b.id); render(); toast(final ? 'Final gravity recorded' : 'Reading recorded');
+}
+const BRIX_MARK = { rest: 'rest value reached', same: `same ${Y.BRIX_DAYS} days in a row` };
 V.ferment = {
   html() {
     const b = cur(), y = b.yeast, k = yeastCalc(b);
     const ent = b.log.filter(e => ['fermcheck', 'final', 'ferm'].includes(e.stage)).sort((a, c) => (a.t || '').localeCompare(c.t || ''));
+    const marks = Y.brixMarks(ent.filter(e => e.stage === 'fermcheck' && e.qty === 'brix'), k.sched.restBrix);
     return `<div class="head"><div><h1>Fermentation</h1><p class="soft" style="margin:6px 0 0"><b>${esc(b.name)}</b> · Schedule, yeast log, gravity readings and packaging.</p></div>
       <div class="row">${['Fermenting', 'Conditioning', 'On tap'].map(x => `<button class="${b.status === x ? 'sel' : ''}" aria-pressed="${b.status === x}" data-act="setStatus" data-s="${x}">${x}</button>`).join('')}</div></div>
     <section class="card" style="margin-bottom:18px"><h2>Fermentation schedule</h2>${schedTable(k.sched)}${schedChart(k.sched)}${sendRow(b, k.sched)}<p class="soft" style="margin-top:8px"><a href="#yeast">Change on Yeast</a></p></section>
@@ -1627,10 +1634,12 @@ V.ferment = {
       </div><div class="kpis" id="ylog" style="margin-top:14px"></div><p class="soft" style="margin-top:8px">OG from the brew-day step; FG from the readings.</p></section>
       <section class="card"><h2>Readings</h2><div class="fields">
         <label>Gravity<input type="number" inputmode="decimal" step="0.001" id="fg-sg" placeholder="1.0xx"></label>
+        <label>Brix<span class="unit"><input type="number" inputmode="decimal" step="0.1" min="0" max="40" id="fg-bx"><span>°Bx</span></span></label>
         <label>Temperature<span class="unit"><input type="number" inputmode="decimal" step="any" id="fg-t"><span>${unitOf('temp')}</span></span></label>
         <label class="wide">Note<input type="text" id="fg-n" placeholder="Optional"></label></div>
         <div class="row" style="margin-top:10px"><button class="pri" data-act="fermAdd">Record reading</button><button data-act="fermFinal">Record as final gravity</button></div>
-        ${ent.length ? `<div class="scroll" style="margin-top:12px"><table class="pm"><thead><tr><th>Time</th><th>Stage</th><th>Value</th><th></th></tr></thead><tbody>${ent.map(e => `<tr><td class="num">${esc((e.t || '').replace('T', ' '))}</td><td>${esc(stageName(e.stage))}</td><td>${esc(fmtLog(e))}${e.note ? ` <span class="soft">${esc(e.note)}</span>` : ''}</td><td><button class="x" data-act="delLog" data-id="${esc(e.id)}" aria-label="Delete entry">×</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="soft" style="margin-top:10px">No readings yet.</p>'}
+        <p class="soft" style="margin-top:8px">Brix: refractometer value as read, not corrected for alcohol. Final gravity: hydrometer.</p>
+        ${ent.length ? `<div class="scroll" style="margin-top:12px"><table class="pm"><thead><tr><th>Time</th><th>Reading</th><th></th></tr></thead><tbody>${ent.map(e => `<tr><td class="num nw">${esc((e.t || '').replace('T', ' '))}</td><td class="txt"><span class="nw">${esc(fmtLog(e))}</span>${e.stage === 'final' ? ' <b>Final</b>' : e.stage === 'ferm' ? ` <span class="soft">${esc(stageName(e.stage))}</span>` : ''}${(marks[e.id] || []).map(m => ` <span class="tag nw">${BRIX_MARK[m]}</span>`).join('')}${e.note ? ` <span class="soft">${esc(e.note)}</span>` : ''}</td><td><button class="x" data-act="delLog" data-id="${esc(e.id)}" aria-label="Delete entry">×</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="soft" style="margin-top:10px">No readings yet.</p>'}
       </section>
     </div>
     <section class="card" style="margin-top:18px"><h2>Packaging</h2><div class="fields">
@@ -2099,7 +2108,7 @@ const ASSUMPTIONS = [
   `Slurry: 1 × 10<sup>9</sup> cells mL<sup>−1</sup> (app setting within 0.8–2, p. 124), used within 14 days (p. 161) and at 90 % viability or more (p. 165).${cite('whiteZ')} Without a measurement the limit of 90 % is used for the count.`,
   `Starter growth without agitation (eq ${eqNo('grow')}) interpolates Figure 5.5 (p. 140), measured from 100 × 10<sup>9</sup> cells at 1.036 and 70 °F; regular shaking about doubles the new cells (p. 136).${cite('whiteZ')} Scaling with inoculation per liter and with gravity, the constant value below 12.5 and the straight decline above 200 × 10<sup>9</sup> cells L<sup>−1</sup> are app settings. Stir plate growth (eq ${eqNo('gx')}) follows Troester;${cite('troesterGrow')} it is applied per gram of dry malt extract, where Troester uses grams of extract, so it reads about 5 % high. Dry malt extract: 100 g L<sup>−1</sup> for 1.037 (eq ${eqNo('dme')}).${cite('wlStarter')} Step times of 24 h (stir plate), 36 h (shaken) and 48 h (no agitation) are app settings within 24–48 h (p. 145).${cite('whiteZ')}`,
   `Pitch temperature: 2 °F below the fermentation temperature, within the 1–3 °F of p. 97,${cite('whiteZ')} but not below the maker’s range; Fermentis yeast is pitched at the fermentation temperature, as stated for S-04${cite('ferm04')} and applied to the other Fermentis strains. With no temperature entered, fermentation is 2 °F above the low end of the maker’s range (app setting; Fermentis: the low end), or 20 °C for ale and 10 °C for lager without a strain (p. 94).${cite('whiteZ')}`,
-  `Fermentation schedule: pitch to fermentation temperature over 24 h (18–36 h), then a diacetyl rest 5 °F warmer (4–10 °F) reached over 48 h (1–2 days), starting in the last third of fermentation (last third to quarter); the ranges are from p. 97,${cite('whiteZ')} the values within them are app settings. The rest gravity leaves one third of the expected drop, from the measured original gravity where there is one and the middle of the maker’s attenuation range; it stays empty without a listed attenuation or below an original gravity of 1.020, taken as an unfinished grain bill (app setting). Cold crash at 35 °F is an app setting. The refractometer reading is an entry only: it has no default, because no conversion for fermenting beer has been checked against its source.`,
+  `Fermentation schedule: pitch to fermentation temperature over 24 h (18–36 h), then a diacetyl rest 5 °F warmer (4–10 °F) reached over 48 h (1–2 days), starting in the last third of fermentation (last third to quarter); the ranges are from p. 97,${cite('whiteZ')} the values within them are app settings. The rest gravity leaves one third of the expected drop, from the measured original gravity where there is one and the middle of the maker’s attenuation range; it stays empty without a listed attenuation or below an original gravity of 1.020, taken as an unfinished grain bill (app setting). Cold crash at 35 °F is an app setting. The refractometer reading is an entry only: it has no default, because no conversion for fermenting beer has been checked against its source. Readings are logged as read; values equal to 0.1 °Bx count as the same when three days in a row are marked (app setting).`,
   `Ion ranges per style family are Brew lab defaults: working values, not a published table.`,
   `Malt substitutes match by malt type and sheet color, the middle of the printed range. The band of ±20 %, at least ±1 °L, is an app setting. Color and extract are the maltsters’ own figures, linked per product in the Malt library; flavor is not compared, and extract is for information because makers differ in grind and basis.`,
   `Limits against entry errors are app settings. Target mash pH: 5.0–5.8, which is 0.2 on either side of the range 5.2–5.6 (ch. 7).${cite('palmerWater')} Trim: no dose when the reading is more than 0.3 from the prediction, about the spread of pale base malt samples (5.49–5.80, ch. 5).${cite('palmerWater')}`,

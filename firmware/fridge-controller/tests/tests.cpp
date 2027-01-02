@@ -37,6 +37,8 @@ static void test_against_original() {
     c.lim.probe_timeout = 0;
     c.lim.heat_after_cool = 300;  // value in the original
     c.lim.anti_windup = false;
+    c.lim.ki = 0.0025f;  // value in the original
+    c.lim.changeover = 0;
     c.begin(now);
     original::cfg = {0, 65, 65};
     original::state = original::ST_IDLE;
@@ -198,6 +200,33 @@ static void test_protections() {
   printf("protections: ok\n");
 }
 
+// The output that did not run last needs the larger error, the same output only the normal band.
+static void test_changeover() {
+  Bench b;
+  b.c.set_mode(MODE_FRIDGE, b.now);
+  b.c.set_fridge_sp(60, b.now);
+  b.run(400, 60, 59);  // nothing ran before: the normal band applies
+  CHECK(b.c.state() == ST_HEAT);
+  b.run(1000, 60, 62.4f);  // air coasts past the target after heating
+  CHECK(b.c.state() == ST_IDLE);
+  b.run(1, 60, 59.4f);  // heating again: normal band
+  CHECK(b.c.state() == ST_HEAT);
+  b.run(1000, 60, 62.6f);
+  CHECK(b.c.state() == ST_COOL);
+  b.run(1000, 60, 57.6f);  // the same in the other direction
+  CHECK(b.c.state() == ST_IDLE);
+  b.run(1, 60, 60.6f);
+  CHECK(b.c.state() == ST_COOL);
+  b.run(1000, 60, 57.4f);
+  CHECK(b.c.state() == ST_HEAT);
+  b.c.set_mode(MODE_OFF, b.now);  // a mode change clears it
+  b.run(400, 60, 60);
+  b.c.set_mode(MODE_FRIDGE, b.now);
+  b.run(3, 60, 60.6f);
+  CHECK(b.c.state() == ST_COOL);
+  printf("changeover: ok\n");
+}
+
 // Beer in a simulated fridge after a setpoint change. Returns the largest overshoot past the new setpoint.
 static float overshoot(float from, float to, bool anti_windup) {
   Controller c;
@@ -230,13 +259,13 @@ static void test_anti_windup() {
     b.run(3600, 60 - 5.0f * sign, 60);  // at the limit: the integral stays at zero
     CHECK(b.c.target() == 60 + 10.0f * sign && b.c.integral() == 0);
     b.run(600, 60 - 1.0f * sign, 60);  // inside the limits: it integrates
-    CHECK(same(b.c.integral(), 600.0f * sign, 0.1f) && same(b.c.target(), 60 + 6.5f * sign, 0.01f));
-    b.run(7200, 60 - 1.0f * sign, 60);  // it stops where the target reaches the limit
-    CHECK(same(b.c.integral(), 2000.0f * sign, 1.5f) && same(b.c.target(), 60 + 10.0f * sign, 0.01f));
+    CHECK(same(b.c.integral(), 600.0f * sign, 0.1f) && same(b.c.target(), 60 + 5.36f * sign, 0.01f));
+    b.run(10800, 60 - 1.0f * sign, 60);  // it stops where the target reaches the limit
+    CHECK(same(b.c.integral(), 8333.0f * sign, 1.5f) && same(b.c.target(), 60 + 10.0f * sign, 0.01f));
     b.run(3600, 60 - 5.0f * sign, 60);  // held, not reset
-    CHECK(same(b.c.integral(), 2000.0f * sign, 1.5f));
+    CHECK(same(b.c.integral(), 8333.0f * sign, 1.5f));
     b.run(600, 60 + 0.5f * sign, 60);  // past the setpoint: it unwinds at once
-    CHECK(same(b.c.integral(), 1700.0f * sign, 1.5f));
+    CHECK(same(b.c.integral(), 8033.0f * sign, 1.5f));
   }
   for (auto [from, to] : {std::pair{65.0f, 35.0f}, std::pair{60.0f, 70.0f}}) {
     const float with = overshoot(from, to, true), without = overshoot(from, to, false);
@@ -249,6 +278,7 @@ static void test_anti_windup() {
 int main() {
   test_against_original();
   test_protections();
+  test_changeover();
   test_anti_windup();
   printf("all passed\n");
 }

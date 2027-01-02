@@ -7,7 +7,7 @@ esphome:
   min_version: 2026.12.0
   project:
     name: dkuncick.fridge-controller
-    version: "0.3.1"
+    version: "0.3.2"
   includes:
     - <driver/gpio.h>
   # Probe supply on. The priority is above the 1-Wire bus (1000), which scans once at start-up.

@@ -1,8 +1,9 @@
 #pragma once
 // Fermentation fridge control logic. Plain C++ with no ESPHome dependency, so it can be tested on a PC.
 // Ported from brewpi_uno.ino: beer/fridge cascade and compressor timing are unchanged.
-// The heater may start sooner after cooling (heat_after_cool, 300 s in the original),
-// and the integral stops at the air target limit (anti_windup).
+// Differences in Limits: the heater may start sooner after cooling (heat_after_cool, 300 s in the original),
+// the integral stops at the air target limit (anti_windup), the integral gain is lower (ki, 0.0025 in the
+// original) and a change between heating and cooling needs a larger error (changeover).
 // Temperatures in degrees F. Times in milliseconds since boot unless noted.
 
 #include <cmath>
@@ -19,9 +20,10 @@ struct Limits {
   float sp_max = 90.0f;
   // Cascade: air target = beer setpoint + kp * error + ki * integral
   float hysteresis = 0.5f;  // on/off band around the air target
+  float changeover = 2.0f;  // added to the band when the other output ran last, so the two do not alternate
   float max_diff = 10.0f;   // air target stays within this distance of the beer setpoint
   float kp = 5.0f;          // degrees of air target per degree of beer error
-  float ki = 0.0025f;       // per degree-second
+  float ki = 0.0006f;       // per degree-second. kp / ki = 2.3 h; a 5 gal carboy follows the air in about 6 h
   bool anti_windup = true;  // the integral does not grow while the air target is at its limit
   // Compressor and heater timing, seconds
   uint32_t min_cool_on = 180;
@@ -63,6 +65,7 @@ class Controller {
       return;
     mode = m;
     integral_ = 0;
+    last_output_ = ST_IDLE;
     changed_at_ = now;
     changed_ = true;
   }
@@ -103,11 +106,14 @@ class Controller {
     const bool cool_allowed = cool_fitted && settled && cool_wait() == 0;
     const bool heat_allowed = heat_fitted && settled && heat_wait() == 0;
 
+    const float cool_band = lim.hysteresis + (last_output_ == ST_HEAT ? lim.changeover : 0.0f);
+    const float heat_band = lim.hysteresis + (last_output_ == ST_COOL ? lim.changeover : 0.0f);
+
     switch (state_) {
       case ST_IDLE:
-        if (air_ > target_ + lim.hysteresis && cool_allowed)
+        if (air_ > target_ + cool_band && cool_allowed)
           enter_(ST_COOL);
-        else if (air_ < target_ - lim.hysteresis && heat_allowed)
+        else if (air_ < target_ - heat_band && heat_allowed)
           enter_(ST_HEAT);
         break;
       case ST_COOL:
@@ -189,11 +195,14 @@ class Controller {
       last_heat_off_ = now_;
       heated_ = true;
     }
+    if (s != ST_IDLE)
+      last_output_ = s;
     state_ = s;
     state_since_ = now_;
   }
 
   State state_ = ST_IDLE;
+  State last_output_ = ST_IDLE;  // cooling or heating, whichever ran last in this mode
   float beer_ = NAN, air_ = NAN, target_ = NAN;
   float integral_ = 0;
   uint64_t now_ = 0, state_since_ = 0, last_cool_off_ = 0, last_heat_off_ = 0;

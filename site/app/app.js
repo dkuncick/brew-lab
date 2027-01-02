@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.24.1';
+const APP_VERSION = '1.24.2';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.24.1', text: 'The install screen states what the app is, what installing does and where data is saved. Fermentation: a Brix box for refractometer readings. The log marks the reading that reaches the rest value and three days in a row with the same Brix.' };
+const NEWS = { version: '1.24.2', text: 'On a phone, Google sign-in opens only from its button (cloud icon, then Sign in to Google Drive), which ends the blocked pop-ups. The install screen states what the app is, what installing does and where data is saved. Fermentation: a Brix box for refractometer readings. The log marks the reading that reaches the rest value and three days in a row with the same Brix.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -234,11 +234,12 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') scheduleSync(500);
   else { for (const p of Object.keys(pend)) { clearTimeout(pend[p]); flush(p); } runSync(false); } // window hidden or closing: save and push now
 });
-// The Google token lasts about an hour. When it has expired and changes are waiting, the next click
-// renews it (Google closes its window by itself for an account that already granted access).
+// The Google token lasts about an hour. When it has expired and changes are waiting, the next mouse
+// click renews it (Google closes its window by itself for an account that already granted access). Touch is
+// left out: browsers block a window opened as a touch starts. There, sign-in is the button in Data and sync.
 let renewAt = 0;
 document.addEventListener('pointerdown', e => {
-  if (e.target.closest('#syncBtn,[data-act="connect"],[data-act="disconnect"]')) return;
+  if (e.pointerType !== 'mouse' || e.target.closest('#syncBtn,[data-act="connect"],[data-act="disconnect"]')) return;
   if (!Store.getLocal('linked', false) || Drive.tokenValid() || !Store.dirtyCount() || Date.now() - renewAt < 60000 || !Drive.clientId()) return;
   renewAt = Date.now(); runSync(true);
 }, true);

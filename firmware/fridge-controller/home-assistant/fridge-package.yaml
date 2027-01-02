@@ -1,0 +1,296 @@
+# Fridge controller: Home Assistant package. Setup steps are in the README one folder up.
+# Two values are set per installation, marked EDIT 1 and EDIT 2.
+# Temperatures are in °F. A temperature box at 0 counts as not set.
+
+script:
+  fridge_notify:
+    alias: Fridge notification
+    mode: queued
+    sequence:
+      - action: notify.mobile_app_phone_name   # EDIT 1: notify action of the phone
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+
+automation:
+  - id: fridge_load_schedule
+    alias: Load schedule from Brew lab
+    description: >-
+      Fills the beer name and number boxes on the Fridge dashboard from Send to fridge in the Brew lab app. Never changes the stage.
+      A link older than 5 minutes is ignored. If any number does not fit its box, nothing is changed.
+    mode: queued
+    triggers:
+      - trigger: webhook
+        webhook_id: REPLACE-WITH-WEBHOOK-ID   # EDIT 2
+        allowed_methods:
+          - GET
+        local_only: false
+    actions:
+      - variables:
+          name: "{{ (trigger.query.get('name') or 'Batch') | string }}"
+          age: "{{ (now().timestamp() - trigger.query.get('sent') | float(0)) | abs | round(0) }}"
+          values: >-
+            {% set q = trigger.query %}
+            {% set sg = q.get('sg') | float(0) %}
+            {{ {'pitch_temp': q.get('pitch') | float(-1),
+                'hold_temp': q.get('hold') | float(-1),
+                'ferment_ramp_hours': q.get('ramp') | float(-1),
+                'warm_up_rise': q.get('rise') | float(-1),
+                'warm_up_hours': q.get('rest') | float(-1),
+                'crash_temp': q.get('crash') | float(-1),
+                'warm_up_at_sg': sg if sg > 1 else state_attr('input_number.warm_up_at_sg', 'min') | float(0),
+                'rest_at_brix': q.get('brix') | float(-1)} }}
+          bad: >-
+            {% set ns = namespace(b=[]) %}
+            {% for k, v in values.items() %}
+              {% set lo = state_attr('input_number.' ~ k, 'min') %}
+              {% set hi = state_attr('input_number.' ~ k, 'max') %}
+              {% if lo is none or hi is none %}{% set ns.b = ns.b + [k ~ ' (box missing)'] %}
+              {% elif v < lo or v > hi or (k in ['pitch_temp', 'hold_temp', 'crash_temp'] and not 32 <= v <= 90) %}{% set ns.b = ns.b + [k ~ ' ' ~ v] %}
+              {% endif %}
+            {% endfor %}
+            {% if values.hold_temp + values.warm_up_rise > 90 %}{% set ns.b = ns.b + ['rest above 90'] %}{% endif %}
+            {{ ns.b }}
+      - choose:
+          - conditions: "{{ age > 300 }}"
+            sequence:
+              - action: script.fridge_notify
+                data:
+                  title: Fridge schedule not loaded
+                  message: The link is more than 5 minutes old. Press Send to fridge again. Nothing was changed.
+          - conditions: "{{ bad | count > 0 }}"
+            sequence:
+              - action: script.fridge_notify
+                data:
+                  title: Fridge schedule not loaded
+                  message: "Does not fit: {{ bad | join(', ') }}. Nothing was changed."
+        default:
+          - repeat:
+              for_each: "{{ values | dictsort | list }}"
+              sequence:
+                - action: input_number.set_value
+                  target:
+                    entity_id: "input_number.{{ repeat.item[0] }}"
+                  data:
+                    value: "{{ repeat.item[1] }}"
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.beer_name
+            data:
+              value: "{{ name[:60] }}"
+          - action: script.fridge_notify
+            data:
+              title: "Fridge schedule loaded: {{ name }}"
+              message: >-
+                Pitch {{ values.pitch_temp }} °F, hold {{ values.hold_temp }} °F over {{ values.ferment_ramp_hours | round(0) }} h.
+                Rest +{{ values.warm_up_rise }} °F over {{ values.warm_up_hours | round(0) }} h{% if values.warm_up_at_sg > 1 %}, from {{ '%.3f' | format(values.warm_up_at_sg) }}{% endif %}{% if values.rest_at_brix > 0 %} or {{ values.rest_at_brix }} Brix{% endif %}.
+                Crash {{ values.crash_temp }} °F. Stage: {{ states('input_select.fermentation_stage') }} (not changed).
+
+  - id: fridge_fermentation_profile
+    alias: Fermentation profile
+    description: >-
+      Beer setpoint from the stage and the numbers on the Fridge dashboard. Ferment: pitch temp to
+      hold temp over the ferment ramp hours (Yeast, White & Zainasheff, p. 97: 18-36 h), then hold. Warm up (diacetyl rest): hold temp plus
+      the rise, over the rest ramp hours (p. 97: 4-10 F over 1-2 days, last third of fermentation). Cold
+      crash: crash temp. Picking a stage stores its start time. Setpoint rounded to 0.5 F.
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: time_pattern
+        minutes: /10
+      - trigger: state
+        entity_id:
+          - input_datetime.fermentation_start
+          - input_number.pitch_temp
+          - input_number.hold_temp
+          - input_number.ferment_ramp_hours
+          - input_number.warm_up_rise
+          - input_number.warm_up_hours
+          - input_number.crash_temp
+      - trigger: state
+        entity_id: input_select.fermentation_stage
+        not_from:
+          - unavailable
+          - unknown
+        id: stage
+    actions:
+      - if:
+          - condition: trigger
+            id: stage
+          - condition: template
+            value_template: >-
+              {{ trigger.from_state is not none and trigger.to_state is not none
+                 and trigger.from_state.state != trigger.to_state.state
+                 and trigger.to_state.state in ['Ferment', 'Warm up (diacetyl rest)', 'Diacetyl rest', 'Warm up', 'Cold crash'] }}
+        then:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.fermentation_start
+            data:
+              timestamp: "{{ now().timestamp() }}"
+      - variables:
+          stage: "{{ states('input_select.fermentation_stage') }}"
+          h: "{{ ((now().timestamp() - state_attr('input_datetime.fermentation_start', 'timestamp') | float(0)) / 3600) | round(3) }}"
+          pitch: "{{ states('input_number.pitch_temp') | float(0) }}"
+          hold: "{{ states('input_number.hold_temp') | float(0) }}"
+          ramp: "{{ [states('input_number.ferment_ramp_hours') | float(24), 0.01] | max }}"
+          rise: "{{ states('input_number.warm_up_rise') | float(0) }}"
+          hours: "{{ [states('input_number.warm_up_hours') | float(0), 0.01] | max }}"
+          crash: "{{ states('input_number.crash_temp') | float(0) }}"
+          sp: >-
+            {% if stage == 'Ferment' and pitch >= 32 and hold >= 32 %}{{ ((pitch + (hold - pitch) * ([0, h / ramp, 1] | sort)[1]) * 2) | round(0) / 2 }}
+            {% elif stage in ['Warm up (diacetyl rest)', 'Diacetyl rest', 'Warm up'] and hold >= 32 %}{{ ((hold + rise * ([0, h / hours, 1] | sort)[1]) * 2) | round(0) / 2 }}
+            {% elif stage == 'Cold crash' %}{{ crash }}
+            {% else %}0{% endif %}
+      - condition: template
+        value_template: "{{ 32 <= sp | float(0) <= 90 }}"
+      - if:
+          - condition: not
+            conditions:
+              - condition: state
+                entity_id: select.fridge_controller_mode
+                state: Beer
+        then:
+          - action: select.select_option
+            target:
+              entity_id: select.fridge_controller_mode
+            data:
+              option: Beer
+      - condition: template
+        value_template: >-
+          {{ (states('number.fridge_controller_beer_setpoint') | float(0) - sp | float) | abs >= 0.25 }}
+      - action: number.set_value
+        target:
+          entity_id: number.fridge_controller_beer_setpoint
+        data:
+          value: "{{ sp }}"
+
+  - id: fridge_alerts
+    alias: Fridge alerts
+    description: >-
+      Stuck: beer more than 2 F from the setpoint and the air is not at least 2 F past the beer on the
+      correcting side, for 30 min. Slow: beer more than 2 F from the setpoint for 24 h, whatever the air does.
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.fridge_controller_probe_missing
+        to: "on"
+        for: "00:01:00"
+        id: probe
+      - trigger: template
+        value_template: >-
+          {% set b = states('sensor.fridge_controller_beer_temperature') | float(none) %}
+          {% set a = states('sensor.fridge_controller_air_temperature') | float(none) %}
+          {% set s = states('number.fridge_controller_beer_setpoint') | float(none) %}
+          {{ is_state('select.fridge_controller_mode', 'Beer') and none not in [a, b, s]
+             and ((b - s > 2 and a > b - 2) or (s - b > 2 and a < b + 2)) }}
+        for: "00:30:00"
+        id: stuck
+      - trigger: template
+        value_template: >-
+          {% set b = states('sensor.fridge_controller_beer_temperature') | float(none) %}
+          {% set s = states('number.fridge_controller_beer_setpoint') | float(none) %}
+          {{ is_state('select.fridge_controller_mode', 'Beer') and none not in [b, s] and (b - s) | abs > 2 }}
+        for: "24:00:00"
+        id: slow
+      - trigger: state
+        entity_id: sensor.fridge_controller_beer_temperature
+        to: unavailable
+        for: "00:05:00"
+        id: offline
+    actions:
+      - variables:
+          why: "{{ trigger.id if trigger is defined and trigger.id is defined else 'test' }}"
+          temps: >-
+            Beer {{ states('sensor.fridge_controller_beer_temperature') | float(0) | round(1) }} °F, setpoint
+            {{ states('number.fridge_controller_beer_setpoint') | float(0) | round(1) }} °F, air
+            {{ states('sensor.fridge_controller_air_temperature') | float(0) | round(1) }} °F.
+      - action: script.fridge_notify
+        data:
+          title: Fridge controller
+          message: >-
+            {% if why == 'probe' %}A temperature probe is missing.
+            {% elif why == 'stuck' %}{{ temps }} The air has not been pulling the beer to the setpoint for 30 min.
+            {% elif why == 'slow' %}{{ temps }} Off by more than 2 °F for 24 h.
+            {% elif why == 'offline' %}Controller offline for 5 min.
+            {% else %}Test. {{ temps }}{% endif %}
+
+input_select:
+  fermentation_stage:
+    name: Fermentation stage
+    options:
+      - "Off"
+      - Ferment
+      - Warm up (diacetyl rest)
+      - Cold crash
+
+input_number:
+  pitch_temp:
+    name: Pitch temp
+    min: 0
+    max: 100
+    step: 1
+    mode: box
+  hold_temp:
+    name: Hold temp
+    min: 0
+    max: 100
+    step: 1
+    mode: box
+  ferment_ramp_hours:
+    name: Ferment ramp hours
+    min: 0
+    max: 100
+    step: 1
+    mode: box
+  warm_up_rise:
+    name: Warm up rise
+    min: 0
+    max: 100
+    step: 1
+    mode: box
+  warm_up_hours:
+    name: Warm up hours
+    min: 0
+    max: 100
+    step: 1
+    mode: box
+  crash_temp:
+    name: Crash temp
+    min: 0
+    max: 100
+    step: 1
+    mode: box
+  warm_up_at_sg:
+    name: Warm up at SG
+    min: 1
+    max: 1.15
+    step: 0.001
+    mode: box
+  rest_at_brix:
+    name: Rest at Brix
+    min: 0
+    max: 40
+    step: 0.1
+    mode: box
+
+input_text:
+  beer_name:
+    name: Beer name
+
+input_datetime:
+  fermentation_start:
+    name: Fermentation start
+    has_date: true
+    has_time: true
+
+# Drives the Outputs chart. The position in the options list sets the color of each state.
+template:
+  - select:
+      - name: Fridge output
+        unique_id: fridge_output
+        state: >-
+          {% set c = states('binary_sensor.fridge_controller_cooling') %}{% set h = states('binary_sensor.fridge_controller_heating') %}{{ 'Cooling' if c == 'on' else 'Heating' if h == 'on' else 'Off' if c == 'off' and h == 'off' else 'Offline' }}
+        options: >-
+          {{ ['Cooling', '2', 'Heating', '4', '5', '6', 'Offline'] + range(8, 48) | map('string') | list + ['Off'] }}
+        select_option: []

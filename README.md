@@ -72,7 +72,7 @@ Bump `APP_VERSION` in `site/app/app.js` and `VERSION` in `site/app/sw.js` togeth
 
 ## Fridge controller
 
-ESP32 with ESPHome, optionally reported to Home Assistant. Wiring drawings, 3D print files, firmware, pin map and tests: [firmware/fridge-controller](firmware/fridge-controller/).
+ESP32 with ESPHome, optionally reported to Home Assistant. Wiring drawings, 3D print files, firmware, Home Assistant setup, pin map and tests: [firmware/fridge-controller](firmware/fridge-controller/).
 
 ## License
 

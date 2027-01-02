@@ -81,6 +81,21 @@ const GIS = `window.gisLoads=(window.gisLoads||0)+1;window.google={accounts:{oau
   await p.evaluate(() => 0); await c.addInitScript(() => { window.refuse = true; }); await link(-1000); assert.match(await disconnect(), /not revoked/);
   assert.strictEqual(await p.evaluate(() => Store.getLocal('linked', null)), false);
 
+  // Expired sign-in with unsynced changes: a mouse click renews it, a touch does not (browsers block that window); the button works by touch
+  const signIns = async (touch) => {
+    const d = await br.newContext({ hasTouch: touch }); await d.addInitScript(() => { sessionStorage.setItem('brewlab:browser', '1'); localStorage.setItem('brewlab:lastActive', String(Date.now())); });
+    await d.route('https://accounts.google.com/gsi/client', r => r.fulfill({ contentType: 'text/javascript', body: GIS }));
+    await d.route('https://www.googleapis.com/**', r => r.fulfill({ status: 500, headers: cors, contentType: 'application/json', body: '{"error":{"message":"test"}}' }));
+    const x = await d.newPage(); x.setDefaultTimeout(4000); await x.goto(base); await x.click('[data-act=example]'); await x.waitForTimeout(500);
+    await x.evaluate(() => { Store.setLocal('linked', true); Store.setLocal('token', { access: 'tokOld', exp: Date.now() - 1000 }); });
+    const count = () => x.evaluate(() => window.signIns || 0), h = x.locator('#view h1').first();
+    assert.ok(await x.evaluate(() => Store.dirtyCount() > 0)); assert.strictEqual(await count(), 0);
+    await (touch ? h.tap() : h.click()); await x.waitForTimeout(300); const auto = await count();
+    if (touch) { await x.evaluate(() => { location.hash = 'settings'; }); await x.locator('#safetyCard [data-act=connect]').tap(); await x.waitForTimeout(300); }
+    const all = await count(); await d.close(); return [auto, all];
+  };
+  assert.deepStrictEqual(await Promise.all([signIns(false), signIns(true)]), [[1, 1], [0, 1]]);
+
   // Policy: no page of the app breaks it; other scripts and addresses are blocked
   for (const v of VIEWS) await go(v);
   assert.deepStrictEqual(await p.evaluate(() => window.csp), []);

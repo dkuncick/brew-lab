@@ -10,9 +10,9 @@ const pad = n => String(n).padStart(2, '0');
 const localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const localDT = (d = new Date()) => `${localDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const GAL = 3.78541, LB = 2.20462;
-const APP_VERSION = '1.24.2';
+const APP_VERSION = '1.24.3';
 // One line on what changed, shown once after an update. Written anew with each version (a test checks this).
-const NEWS = { version: '1.24.2', text: 'On a phone, Google sign-in opens only from its button (cloud icon, then Sign in to Google Drive), which ends the blocked pop-ups. The install screen states what the app is, what installing does and where data is saved. Fermentation: a Brix box for refractometer readings. The log marks the reading that reaches the rest value and three days in a row with the same Brix.' };
+const NEWS = { version: '1.24.3', text: 'Settings, Fridge link: the list of what is needed now starts with the fridge controller and links to its wiring drawings, 3D print files and firmware. The Home Assistant setup is now a download with short steps.' };
 
 // ---------- Defaults ----------
 const DEF_EQ = {
@@ -1840,7 +1840,7 @@ V.settings = {
           const addr = (k, label, ph) => `<label class="wide">${label}<input type="text" inputmode="url" id="ha-${k}" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(d[k] || '')}" placeholder="${ph}"></label>`;
           return `<p>Lets Send to fridge load the fermentation schedule into Home Assistant. ${l ? '<b class="good">Set up.</b>' : 'Not set up.'}</p>
         <p class="soft">Optional; the rest of the app works without it. Needs, set up once:</p>
-        <ul class="soft"><li>Home Assistant, controlling the fermentation fridge</li><li>Number boxes (helpers) in Home Assistant for the schedule values</li><li>A receiving automation with a webhook, which fills the boxes</li><li>The Home Assistant phone app, for the notification that lists what arrived</li></ul>
+        <ul class="soft"><li>The fridge controller, an ESP32 running ESPHome, connected to Home Assistant: <a href="https://github.com/dkuncick/brew-lab/tree/main/firmware/fridge-controller#readme">wiring, print files and firmware</a></li><li>Home Assistant, controlling the fermentation fridge</li><li>Number boxes (helpers) for the schedule values and a receiving automation with a webhook, which fills them: <a href="https://github.com/dkuncick/brew-lab/tree/main/firmware/fridge-controller#home-assistant">download and setup steps</a></li><li>The Home Assistant phone app, for the notification that lists what arrived</li></ul>
         <div class="fields">${addr('home', 'Home address (on the home network)', 'http://192.168.…')}${addr('away', 'Tailscale address (home and away, needs Tailscale on the device)', 'http://100.…')}
         <label class="wide">Webhook ID (from the receiving automation)<input type="text" id="haHook" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(d.id || '')}"></label></div>
         <div class="row" style="margin-top:10px"><button data-act="saveFridge">Save link</button>${d.id ? '<button class="ghost" data-act="clearFridge">Remove link</button>' : ''}</div>

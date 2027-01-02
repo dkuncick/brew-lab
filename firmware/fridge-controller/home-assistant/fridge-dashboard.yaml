@@ -1,0 +1,225 @@
+views:
+  - title: Fridge
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: markdown
+            text_only: true
+            content: |-
+              # NOW
+
+              ---
+            grid_options:
+              columns: full
+          - type: markdown
+            text_only: true
+            content: |-
+              {% if is_state('binary_sensor.fridge_controller_cooling','on') %}# ❄️ FRIDGE ON {% elif is_state('binary_sensor.fridge_controller_heating','on') %}# 🔥 HEAT ON {% else %}# Idle{% endif %}
+              Mode: {{ states('select.fridge_controller_mode') }} {% if states('sensor.fridge_controller_compressor_wait')|int(0) > 0 %} · compressor wait {{ states('sensor.fridge_controller_compressor_wait') }} s{% endif %} {% if states('sensor.fridge_controller_heat_wait')|int(0) > 0 %} · heat wait {{ states('sensor.fridge_controller_heat_wait') }} s{% endif %}
+            grid_options:
+              columns: full
+          - type: tile
+            entity: sensor.fridge_controller_beer_temperature
+            name: Beer
+            vertical: true
+          - type: tile
+            entity: sensor.fridge_controller_air_temperature
+            name: Air
+            vertical: true
+          - type: tile
+            entity: sensor.fridge_controller_air_target
+            name: Air target (calculated)
+            grid_options:
+              columns: full
+          - type: tile
+            entity: binary_sensor.fridge_controller_cooling
+            name: Cooling
+          - type: tile
+            entity: binary_sensor.fridge_controller_heating
+            name: Heating
+          - type: tile
+            entity: sensor.fridge_controller_compressor_wait
+            name: Compressor wait
+          - type: tile
+            entity: sensor.fridge_controller_heat_wait
+            name: Heat wait
+          - type: tile
+            entity: binary_sensor.fridge_controller_probe_missing
+            name: Probes
+            grid_options:
+              columns: full
+          - type: markdown
+            text_only: true
+            content: |-
+              # CONTROL
+
+              ---
+            grid_options:
+              columns: full
+          - type: tile
+            entity: select.fridge_controller_mode
+            name: Mode
+            features:
+              - type: select-options
+            grid_options:
+              columns: full
+          - type: tile
+            entity: number.fridge_controller_beer_setpoint
+            name: Beer setpoint
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: full
+            visibility:
+              - condition: state
+                entity: select.fridge_controller_mode
+                state: Beer
+              - condition: state
+                entity: input_select.fermentation_stage
+                state: "Off"
+          - type: entities
+            entities:
+              - entity: number.fridge_controller_beer_setpoint
+                name: Type beer setpoint
+            grid_options:
+              columns: full
+            visibility:
+              - condition: state
+                entity: select.fridge_controller_mode
+                state: Beer
+              - condition: state
+                entity: input_select.fermentation_stage
+                state: "Off"
+          - type: tile
+            entity: number.fridge_controller_fridge_setpoint
+            name: Fridge setpoint
+            features:
+              - type: numeric-input
+                style: buttons
+            grid_options:
+              columns: full
+            visibility:
+              - condition: state
+                entity: select.fridge_controller_mode
+                state: Fridge
+          - type: entities
+            entities:
+              - entity: number.fridge_controller_fridge_setpoint
+                name: Type fridge setpoint
+            grid_options:
+              columns: full
+            visibility:
+              - condition: state
+                entity: select.fridge_controller_mode
+                state: Fridge
+      - type: grid
+        cards:
+          - type: markdown
+            text_only: true
+            content: |-
+              # FERMENTATION
+
+              ---
+            grid_options:
+              columns: full
+          - type: markdown
+            text_only: true
+            content: >-
+              {% set n = states('input_text.beer_name') | trim %}{% if n in ['', 'unknown', 'unavailable'] %}Beer name not set{% else %}## {{ n }}{% endif %}
+            grid_options:
+              columns: full
+          - type: tile
+            entity: input_select.fermentation_stage
+            name: Stage
+            features:
+              - type: select-options
+            grid_options:
+              columns: full
+          - type: markdown
+            text_only: true
+            content: '{% set p = states(''input_select.fermentation_stage'') %} {% set sp = states(''number.fridge_controller_beer_setpoint'') %} {% set hold = states(''input_number.hold_temp'') | float(0) %} {% set top = hold + states(''input_number.warm_up_rise'') | float(0) %} {% set hrs = states(''input_number.warm_up_hours'') | float(0) %} {% set h = (now().timestamp() - state_attr(''input_datetime.fermentation_start'', ''timestamp'') | float(0)) / 3600 %} {% set day = ''day '' ~ ((h // 24) | int + 1) %} {% if p not in [''Ferment'', ''Warm up (diacetyl rest)'', ''Diacetyl rest'', ''Warm up'', ''Cold crash''] %}Profile off, setpoint is manual {% elif [states(''input_number.pitch_temp'') | float(0), hold, states(''input_number.crash_temp'') | float(0)] | min < 32 or top > 90 %}**Check the numbers: temperatures must be 32 to 90 °F** {% elif p == ''Cold crash'' %}**Cold crash, {{ day }}** {% elif p in [''Warm up (diacetyl rest)'', ''Diacetyl rest'', ''Warm up''] and h < hrs %}**Warm up (diacetyl rest): warming to {{ top }} °F, {{ day }}** {% elif p in [''Warm up (diacetyl rest)'', ''Diacetyl rest'', ''Warm up''] %}**Warm up (diacetyl rest): holding {{ top }} °F, {{ day }}** {% elif h < 0 %}**Waiting for pitch** {% elif h < states(''input_number.ferment_ramp_hours'') | float(24) and states(''input_number.pitch_temp'') | float(0) != hold %}**Moving to {{ hold }} °F, {{ day }}** {% else %}**Holding {{ hold }} °F, {{ day }}**{% endif %}{% if p in [''Ferment'', ''Warm up (diacetyl rest)'', ''Diacetyl rest'', ''Warm up'', ''Cold crash''] %} · controller setpoint now {{ sp }} °F{% endif %}'
+            grid_options:
+              columns: full
+          - type: markdown
+            title: When to change stage
+            content: |-
+              - **Ferment:** at pitch.
+              - **Warm up (diacetyl rest):** {% set g = states('input_number.warm_up_at_sg') | float(0) %}{% set b = states('input_number.rest_at_brix') | float(0) %}{% if b > 0 %}when the refractometer reads **{{ '%.1f' | format(b) }} Brix**{% if g > 1 %} (hydrometer {{ '%.3f' | format(g) }}){% endif %}{% elif g > 1 %}when the hydrometer reads **{{ '%.3f' | format(g) }}**{% else %}set the Start rest boxes below{% endif %}.
+              - **Cold crash:** when the refractometer reads the same 3 days in a row and a diacetyl test is clean. Test: warm a sample to 140–160 °F for 10–30 min, cool it, smell for butter. Butter means wait and retest.
+              - **Off:** manual setpoint.
+            grid_options:
+              columns: full
+          - type: entities
+            title: Numbers for this batch
+            entities:
+              - entity: input_text.beer_name
+                name: Beer name
+              - entity: input_number.pitch_temp
+                name: Pitch temp, °F
+              - entity: input_number.hold_temp
+                name: Hold temp, °F
+              - entity: input_number.ferment_ramp_hours
+                name: Ferment ramp hours
+              - entity: input_number.rest_at_brix
+                name: Start rest at Brix (reminder only)
+              - entity: input_number.warm_up_at_sg
+                name: Start rest at SG (reminder only)
+              - entity: input_number.warm_up_rise
+                name: Rest rise, °F
+              - entity: input_number.warm_up_hours
+                name: Rest ramp hours
+              - entity: input_number.crash_temp
+                name: Crash temp, °F
+              - entity: input_datetime.fermentation_start
+                name: Stage start
+            grid_options:
+              columns: full
+      - type: grid
+        column_span: 2
+        cards:
+          - type: markdown
+            text_only: true
+            content: |-
+              # HISTORY
+
+              ---
+            grid_options:
+              columns: full
+          - type: history-graph
+            title: Air loop, 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.fridge_controller_air_temperature
+                name: Air
+              - entity: sensor.fridge_controller_air_target
+                name: Air target
+            grid_options:
+              columns: full
+          - type: history-graph
+            title: Beer loop, 24 h
+            hours_to_show: 24
+            entities:
+              - entity: sensor.fridge_controller_beer_temperature
+                name: Beer
+              - entity: number.fridge_controller_beer_setpoint
+                name: Beer setpoint
+            grid_options:
+              columns: full
+          - type: markdown
+            text_only: true
+            content: |-
+              ## Outputs, 24 h
+
+              <font color="#4269d0">■</font> Cooling &nbsp; <font color="#ff725c">■</font> Heating &nbsp; <font color="#c4b8d9">■</font> Off &nbsp; <font color="#9c6b4e">■</font> Offline (no data from the controller)
+            grid_options:
+              columns: full
+          - type: history-graph
+            hours_to_show: 24
+            entities:
+              - entity: select.fridge_output
+                name: Output
+            grid_options:
+              columns: full

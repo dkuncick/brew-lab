@@ -136,4 +136,5 @@ of your licenses.
 
 Third-party components keep their own licenses:
 - Barlow fonts (site/fonts/), SIL Open Font License 1.1; see site/fonts/OFL.txt.
+- Barlow Condensed Bold (firmware/fridge-controller/enclosure/), SIL Open Font License 1.1; see OFL.txt in that folder.
 - Playwright (development and testing only, not distributed with the app), Apache License 2.0.
